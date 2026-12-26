@@ -23,7 +23,7 @@ if (isset($_POST['ejecutar_operacion'])) {
 
     $tipos_permitidos = ["DEPOSITO", "RETIRO", "PRESTAMO", "APARTADO", "RECARGA"];
     if (!in_array($tipo, $tipos_permitidos)) {
-        echo "<script>alert('❌ Error: Tipo de transacción no válido.'); window.location.href='cliente_panel.php';</script>";
+        echo "<script>alert(' Error: Tipo de transacción no válido.'); window.location.href='cliente_panel.php';</script>";
         exit();
     }
 
@@ -70,15 +70,15 @@ if (isset($_POST['ejecutar_operacion'])) {
             }
 
             $conn->commit(); 
-            echo "<script>alert('✅ Operación ejecutada con éxito.'); window.location.href='cliente_panel.php';</script>";
+            echo "<script>alert('Operación ejecutada con éxito.'); window.location.href='cliente_panel.php';</script>";
             exit();
         } catch (Exception $e) {
             $conn->rollback(); 
-            echo "<script>alert('❌ Error: " . addslashes($e->getMessage()) . "'); window.location.href='cliente_panel.php';</script>";
+            echo "<script>alert('Error: " . addslashes($e->getMessage()) . "'); window.location.href='cliente_panel.php';</script>";
             exit();
         }
     } else {
-        echo "<script>alert('❌ Error: El monto debe ser mayor a cero.'); window.location.href='cliente_panel.php';</script>";
+        echo "<script>alert(' Error: El monto debe ser mayor a cero.'); window.location.href='cliente_panel.php';</script>";
         exit();
     }
 }
@@ -139,20 +139,20 @@ if (isset($_POST['enviar_transferencia'])) {
                 if (!$ins_rec) throw new Exception("Error al registrar transacción recibida: " . $conn->error);
 
                 $conn->commit(); 
-                echo "<script>alert('✅ Transferencia realizada con éxito.'); window.location.href='cliente_panel.php';</script>";
+                echo "<script>alert('Transferencia realizada con éxito.'); window.location.href='cliente_panel.php';</script>";
                 exit();
 
             } catch (Exception $e) {
                 $conn->rollback(); 
-                echo "<script>alert('❌ Error: " . addslashes($e->getMessage()) . "'); window.location.href='cliente_panel.php';</script>";
+                echo "<script>alert('Error: " . addslashes($e->getMessage()) . "'); window.location.href='cliente_panel.php';</script>";
                 exit();
             }
         } else {
-            echo "<script>alert('❌ Error: El número de cuenta destino no existe en el sistema.'); window.location.href='cliente_panel.php';</script>";
+            echo "<script>alert(' Error: El número de cuenta destino no existe en el sistema.'); window.location.href='cliente_panel.php';</script>";
             exit();
         }
     } else {
-        echo "<script>alert('❌ Error: El monto a transferir debe ser mayor a cero.'); window.location.href='cliente_panel.php';</script>";
+        echo "<script>alert(' Error: El monto a transferir debe ser mayor a cero.'); window.location.href='cliente_panel.php';</script>";
         exit();
     }
 }
@@ -228,7 +228,7 @@ $nombre_usuario = $_SESSION['usuario_nombre'] ?? 'KEVIN MARCIAL';
             
             <!-- Formulario 1: Transferir Dinero -->
             <div class="tarjeta-formulario">
-                <h3>💸 Transferir Dinero</h3>
+                <h3> Transferir Dinero</h3>
                 
                 <form action="cliente_panel.php" method="POST">
                     <div class="grupo-input">
@@ -252,17 +252,17 @@ $nombre_usuario = $_SESSION['usuario_nombre'] ?? 'KEVIN MARCIAL';
 
             <!-- Formulario 2: Cajero Express y Servicios -->
             <div class="tarjeta-formulario">
-                <h3>🏛️ Cajero Express y Servicios</h3>
+                <h3>Cajero Express y Servicios</h3>
                 
                 <form action="cliente_panel.php" method="POST">
                     <div class="grupo-input">
                         <label>Selecciona la Operación</label>
                         <select name="tipo_transaccion">
-                            <option value="DEPOSITO">📥 Realizar un Depósito (+)</option>
-                            <option value="RETIRO">📤 Retirar Efectivo Cajero (-)</option>
-                            <option value="PRESTAMO">🏛️ Solicitar Crédito / Préstamo (+)</option>
-                            <option value="APARTADO">🐷 Enviar Dinero a mi Apartado (-)</option>
-                            <option value="RECARGA">📱 Comprar Tiempo Aire Celular (-)</option>
+                            <option value="DEPOSITO"> Realizar un Depósito (+)</option>
+                            <option value="RETIRO">Retirar Efectivo Cajero (-)</option>
+                            <option value="PRESTAMO"> Solicitar Crédito / Préstamo (+)</option>
+                            <option value="APARTADO"> Enviar Dinero a mi Apartado (-)</option>
+                            <option value="RECARGA">Comprar Tiempo Aire Celular (-)</option>
                         </select>
                     </div>
                     
