@@ -1,24 +1,39 @@
 <?php
 ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+
 session_set_cookie_params([
     'secure'   => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
     'httponly' => true,
     'samesite' => 'Strict',
 ]);
-
 session_start();
 header('Cache-Control: no-store');
 require_once 'conexion.php';
 
+// Devuelve el rol si la sesión y el usuario son válidos en la base; si no, null
+function rol_activo(mysqli $conn): ?int {
+    $fila = $conn->execute_query(
+        'SELECT u.rol_fk
+         FROM sesion s
+         JOIN usuario u ON u.usuario_pk = s.usuario_fk
+         WHERE s.token_hash = ? AND s.usuario_fk = ?
+           AND s.fecha_fin IS NULL
+           AND s.ultima_actividad > NOW() - INTERVAL 5 MINUTE
+           AND u.activo = 1',
+        [hash('sha256', $_SESSION['token'] ?? ''), $_SESSION['usuario_id'] ?? 0]
+    )->fetch_assoc();
+
+    return $fila ? (int) $fila['rol_fk'] : null;
+}
+
 function exigir_rol(mysqli $conn, int $rol): void {
-    $datos = [hash('sha256', $_SESSION['token'] ?? ''), $_SESSION['usuario_id'] ?? 0];
-    $activa = $conn->execute_query(
-        'SELECT 1 FROM sesion WHERE token_hash = ? AND usuario_fk = ? AND fecha_fin IS NULL
-         AND ultima_actividad > NOW() - INTERVAL 5 MINUTE', $datos)->num_rows === 1;
-    if (!$activa || (int) $_SESSION['usuario_rol'] !== $rol) {
+    if (rol_activo($conn) !== $rol) {
         header('Location: login.php');
         exit;
     }
     $conn->execute_query(
-        'UPDATE sesion SET ultima_actividad = NOW() WHERE token_hash = ? AND usuario_fk = ?', $datos);
+        'UPDATE sesion SET ultima_actividad = NOW() WHERE token_hash = ?',
+        [hash('sha256', $_SESSION['token'])]
+    );
 }
