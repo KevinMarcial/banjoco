@@ -7,6 +7,7 @@ session_set_cookie_params([
 ]);
 
 session_start();
+header('Cache-Control: no-store');
 require_once 'conexion.php';
 
 function exigir_rol(mysqli $conn, int $rol): void {
