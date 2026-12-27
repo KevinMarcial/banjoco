@@ -131,7 +131,13 @@ function e($texto): string {
                 <div class="campo"><label>Correo</label><input type="email" id="correo" name="correo" maxlength="120" required></div>
                 <div class="campo"><label>Teléfono</label><input type="text" id="telefono" name="telefono" maxlength="10"></div>
                 <div class="campo"><label>Dirección</label><input type="text" id="direccion" name="direccion" maxlength="200"></div>
-                <div class="campo"><label>Contraseña (8 o más, letras y números)</label><input type="password" id="contrasena" name="contrasena" minlength="8" maxlength="72" autocomplete="new-password" required></div>
+                <div class="campo"><label>Contraseña (Debe de tener letras y numeros)</label>   
+                <input type="password" id="contrasena" name="contrasena" minlength="8"
+                                 maxlength="72" autocomplete="new-password" required>
+                                    </div>
+
+                <button type="button" style="margin-bottom:12px; cursor:pointer;" onclick="contrasena.type = contrasena.type === 'password' ? 'text' : 'password'; this.textContent = 
+                contrasena.type === 'password' ? 'Visualizar' : 'Ocultar';"> Ver</button>
                 <div class="campo">
                     <label>Rol</label>
                     <select name="rol">
@@ -207,4 +213,29 @@ function e($texto): string {
         setTimeout(function () { location.href = 'logout.php'; }, 5 * 60 * 1000);
     </script>
 </body>
+
+<script>
+function contador(id, texto) {
+    const campo = document.getElementById(id);
+    const aviso = document.createElement('small');
+    aviso.style.cssText = 'display:block; margin:-8px 0 12px;';
+    campo.after(aviso);
+    const revisar = () => {
+        const [mensaje, ok] = texto(campo);
+        aviso.textContent = mensaje;
+        aviso.style.color = ok ? 'green' : 'crimson';
+        campo.setCustomValidity(ok || !campo.value ? '' : mensaje);
+    };
+    campo.addEventListener('input', revisar);
+    revisar();
+}
+contador('telefono', c => {
+    c.value = c.value.replace(/\D/g, '').slice(0, 10); // solo números
+    return [c.value.length + '/10 dígitos', c.value.length === 10];
+});
+contador('contrasena', c => [
+    c.value.length + ' caracteres (mínimo 8, con letras y números)',
+    /^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(c.value)
+]);
+</script>
 </html>
