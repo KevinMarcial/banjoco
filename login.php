@@ -1,5 +1,17 @@
 <?php
 require 'seguridad.php';
+
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_SESSION['token'])) {
+    $activa = $conn->execute_query(
+        'SELECT 1 FROM sesion WHERE token_hash = ? AND fecha_fin IS NULL
+         AND ultima_actividad > NOW() - INTERVAL 5 MINUTE',
+        [hash('sha256', $_SESSION['token'])])->num_rows === 1;
+    if ($activa) {
+        header('Location: ' . ($_SESSION['usuario_rol'] == 1 ? 'index.php' : 'cliente_panel.php'));
+        exit;
+    }
+}
+
 $error_msg = '';
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 
