@@ -2,7 +2,7 @@
 require 'seguridad.php';
 exigir_rol($conn, 2); // Solo clientes, verificado en la base
 
-const MAX_OPERACION = 20000;
+const MAX_OPERACION = 40000;
 const MAX_DIARIO    = 50000; // transferencias y retiros por día
 const COMPANIAS     = ['TELCEL', 'MOVISTAR', 'ATT', 'BAIT', 'UNEFON'];
 const RECARGAS      = [20, 30, 50, 100, 200, 500];
