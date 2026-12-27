@@ -1,69 +1,102 @@
 <?php
-session_start();
-include("conexion.php");
+require 'seguridad.php';
+exigir_rol($conn, 1); // Solo administradores
 
-if (!isset($_SESSION['usuario_rol']) || $_SESSION['usuario_rol'] != 1) {
-    header("Location: login.php");
-    exit();
+$_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+$id_admin = (int) $_SESSION['usuario_id'];
+
+function volver(string $msg): void {
+    $_SESSION['aviso'] = $msg;
+    header('Location: index.php');
+    exit;
 }
 
-// 1. OPERACIÓN CRUD: BAJA ASEGURADA
-if (isset($_GET['eliminar'])) {
-    $id_usuario = intval($_GET['eliminar']);
-    
-    $conn->begin_transaction();
-    try {
-        $stmt1 = $conn->prepare("DELETE FROM cuenta WHERE usuario_fk = ?");
-        $stmt1->bind_param("i", $id_usuario);
-        $stmt1->execute();
-        $stmt1->close();
+function bitacora(mysqli $conn, string $accion, string $afectado, int $admin): void {
+    $conn->execute_query(
+        'INSERT INTO auditoria (accion, descripcion, fecha, usuario_afectado, usuario_fk, ip)
+         VALUES (?, ?, NOW(), ?, ?, ?)',
+        [$accion, 'Desde el panel administrativo', $afectado, $admin, $_SERVER['REMOTE_ADDR']]
+    );
+}
 
-        $stmt2 = $conn->prepare("DELETE FROM usuario WHERE usuario_pk = ?");
-        $stmt2->bind_param("i", $id_usuario);
-        $stmt2->execute();
-        $stmt2->close();
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
+        volver('Solicitud no válida.');
+    }
 
+    // ---------- BAJA Y REACTIVACIÓN (conserva el historial) ----------
+    if (isset($_POST['baja']) || isset($_POST['reactivar'])) {
+        $es_baja = isset($_POST['baja']);
+        $id = (int) ($es_baja ? $_POST['baja'] : $_POST['reactivar']);
+
+        if ($id === $id_admin) {
+            volver('No puedes dar de baja tu propia cuenta.');
+        }
+
+        $conn->begin_transaction();
+        $conn->execute_query('UPDATE usuario SET activo = ? WHERE usuario_pk = ?', [$es_baja ? 0 : 1, $id]);
+        if ($es_baja) {
+            $conn->execute_query('UPDATE sesion SET fecha_fin = NOW() WHERE usuario_fk = ? AND fecha_fin IS NULL', [$id]);
+        }
+        bitacora($conn, $es_baja ? 'BAJA_USUARIO' : 'REACTIVAR_USUARIO', "ID $id", $id_admin);
         $conn->commit();
-    } catch (Exception $e) {
-        $conn->rollback();
+        volver($es_baja ? 'Usuario dado de baja.' : 'Usuario reactivado.');
     }
-    header("Location: index.php");
-    exit();
+
+    // ---------- ALTA DE USUARIO Y CUENTA ----------
+    if (isset($_POST['registrar'])) {
+        $d = fn(string $k): string => trim((string) ($_POST[$k] ?? ''));
+        $clave = (string) ($_POST['contrasena'] ?? '');
+        $rol = (int) $d('rol');
+
+        if ($d('nombre') === '' || $d('apellidos') === '') volver('Escribe nombre y apellidos.');
+        if (!filter_var($d('correo'), FILTER_VALIDATE_EMAIL)) volver('El correo no es válido.');
+        if ($d('telefono') !== '' && !preg_match('/^\d{10}$/', $d('telefono'))) volver('El teléfono debe tener 10 dígitos.');
+        if (!preg_match('/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/', $clave)) volver('La contrseña debe intregar letras y numeros');
+        if (!in_array($rol, [1, 2], true)) volver('Rol no válido.');
+        if (!preg_match('/^[A-Za-z0-9-]{3,20}$/', $d('num_cuenta'))) volver('Número de cuenta no válido.');
+        if (!in_array($d('tipo_cuenta'), ['DEBITO', 'AHORRO'], true)) volver('Tipo de cuenta no válido.');
+        if (!preg_match('/^\d{1,9}(\.\d{1,2})?$/', $d('saldo'))) volver('Saldo inicial no válido.');
+
+        try {
+            $conn->begin_transaction();
+            $conn->execute_query(
+                'INSERT INTO usuario (nombre, apellidos, correo, telefono, direccion, contrasena, fecha_registro, rol_fk)
+                 VALUES (?, ?, ?, ?, ?, ?, CURDATE(), ?)',
+                [$d('nombre'), $d('apellidos'), $d('correo'), $d('telefono'), $d('direccion'),
+                 password_hash($clave, PASSWORD_DEFAULT), $rol]
+            );
+            $conn->execute_query(
+                'INSERT INTO cuenta (num_cuenta, saldo, tipo_cuenta, fecha_creacion, usuario_fk)
+                 VALUES (?, ?, ?, CURDATE(), ?)',
+                [$d('num_cuenta'), $d('saldo'), $d('tipo_cuenta'), $conn->insert_id]
+            );
+            bitacora($conn, 'ALTA_USUARIO', $d('correo'), $id_admin);
+            $conn->commit();
+            volver('Usuario y cuenta registrados.');
+        } catch (mysqli_sql_exception $e) {
+            $conn->rollback();
+            error_log($e->getMessage());
+            volver($e->getCode() === 1062 ? 'El correo o el número de cuenta ya existen.' : 'No se pudo registrar.');
+        }
+    }
 }
 
-// 2. OPERACIÓN CRUD: ALTA
-if (isset($_POST['registrar'])) {
-    $nombre = $conn->real_escape_string($_POST['nombre']);
-    $apellidos = $conn->real_escape_string($_POST['apellidos']);
-    $correo = $conn->real_escape_string($_POST['correo']);
-    $telefono = $conn->real_escape_string($_POST['telefono']);
-    $direccion = $conn->real_escape_string($_POST['direccion']);
-    $contrasena = $_POST['contrasena'];
-    $rol = intval($_POST['rol']);
-    
-    $num_cuenta = $conn->real_escape_string($_POST['num_cuenta']);
-    $saldo = floatval($_POST['saldo']);
-    $tipo_cuenta = $_POST['tipo_cuenta'];
+$aviso = $_SESSION['aviso'] ?? '';
+unset($_SESSION['aviso']);
 
-    $sql_user = "INSERT INTO usuario (nombre, apellidos, correo, telefono, direccion, contrasena, fecha_registro, rol_fk) 
-                 VALUES ('$nombre', '$apellidos', '$correo', '$telefono', '$direccion', '$contrasena', CURDATE(), $rol)";
-    
-    if ($conn->query($sql_user)) {
-        $ultimo_id = $conn->insert_id; 
-        
-        $sql_cuenta = "INSERT INTO cuenta (num_cuenta, saldo, tipo_cuenta, fecha_creacion, usuario_fk) 
-                       VALUES ('$num_cuenta', $saldo, '$tipo_cuenta', CURDATE(), $ultimo_id)";
-        $conn->query($sql_cuenta);
-    }
-    header("Location: index.php");
-    exit();
+$resultado = $conn->query(
+    'SELECT u.usuario_pk, u.nombre, u.apellidos, u.correo, u.activo, r.nombre_rol,
+            c.num_cuenta, c.saldo, c.tipo_cuenta
+     FROM usuario u
+     LEFT JOIN rol r ON u.rol_fk = r.rol_pk
+     LEFT JOIN cuenta c ON c.usuario_fk = u.usuario_pk
+     ORDER BY u.activo DESC, u.usuario_pk'
+);
+
+function e($texto): string {
+    return htmlspecialchars((string) $texto, ENT_QUOTES, 'UTF-8');
 }
-
-$sql_consulta = "SELECT u.usuario_pk, u.nombre, u.apellidos, u.correo, r.nombre_rol, c.num_cuenta, c.saldo, c.tipo_cuenta
-                 FROM usuario u
-                 LEFT JOIN rol r ON u.rol_fk = r.rol_pk
-                 LEFT JOIN cuenta c ON c.usuario_fk = u.usuario_pk";
-$resultado = $conn->query($sql_consulta);
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -71,29 +104,37 @@ $resultado = $conn->query($sql_consulta);
     <meta charset="UTF-8">
     <title>BANJOCO - Administrador</title>
     <link rel="stylesheet" href="estilos.css">
+    <style>
+        .caja { background:#fff; padding:20px; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.1); }
+        .campo label { font-size:12px; font-weight:bold; }
+        .campo input, .campo select { width:100%; padding:8px; margin:5px 0 12px; box-sizing:border-box; background:#fff; }
+        th, td { padding:10px; text-align:left; }
+        .btn { color:#fff; border:0; padding:6px 10px; border-radius:4px; font-size:12px; font-weight:bold; text-decoration:none; display:inline-block; cursor:pointer; }
+    </style>
 </head>
 <body>
 
-    <nav class="navbar" style="background: #072146; color: white; padding: 15px; display: flex; justify-content: space-between;">
+    <nav class="navbar" style="background:#072146; color:#fff; padding:15px; display:flex; justify-content:space-between;">
         <div><span style="font-size:22px; font-weight:bold;">BANJOCO</span> <span style="font-size:12px; background:#48ae64; padding:3px 6px; border-radius:3px;">Módulo Administrativo</span></div>
         <div style="font-size:14px;">
-            Admin: <strong><?php echo htmlspecialchars($_SESSION['usuario_nombre']); ?></strong> | <a href="logout.php" style="color: #ff6b6b; font-weight: bold; text-decoration: none;">Salir</a>
+            Admin: <strong><?= e($_SESSION['usuario_nombre']) ?></strong> | <a href="logout.php" style="color:#ff6b6b; font-weight:bold; text-decoration:none;">Salir</a>
         </div>
     </nav>
 
-    <div style="display: grid; grid-template-columns: 350px 1fr; max-width: 1400px; margin: 30px auto; gap: 25px; padding: 0 20px;">
-        <div style="background: white; padding: 20px; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.1); height:fit-content;">
+    <div style="display:grid; grid-template-columns:350px 1fr; max-width:1400px; margin:30px auto; gap:25px; padding:0 20px;">
+        <div class="caja" style="height:fit-content;">
             <h3>Altas de Cuentahabientes</h3>
             <form action="index.php" method="POST" onsubmit="return validarFormulario()">
-                <div><label style="font-size:12px; font-weight:bold;">Nombre(s)</label><input type="text" id="nombre" name="nombre" style="width:100%; padding:8px; margin:5px 0 12px;" required></div>
-                <div><label style="font-size:12px; font-weight:bold;">Apellidos</label><input type="text" id="apellidos" name="apellidos" style="width:100%; padding:8px; margin:5px 0 12px;" required></div>
-                <div><label style="font-size:12px; font-weight:bold;">Correo</label><input type="email" id="correo" name="correo" style="width:100%; padding:8px; margin:5px 0 12px;" required></div>
-                <div><label style="font-size:12px; font-weight:bold;">Teléfono</label><input type="text" id="telefono" name="telefono" style="width:100%; padding:8px; margin:5px 0 12px;"></div>
-                <div><label style="font-size:12px; font-weight:bold;">Dirección</label><input type="text" id="direccion" name="direccion" style="width:100%; padding:8px; margin:5px 0 12px;"></div>
-                <div><label style="font-size:12px; font-weight:bold;">Contraseña (NIP)</label><input type="password" id="contrasena" name="contrasena" style="width:100%; padding:8px; margin:5px 0 12px;" required></div>
-                <div>
-                    <label style="font-size:12px; font-weight:bold;">Rol</label>
-                    <select name="rol" style="width:100%; padding:8px; margin:5px 0 12px; background:#fff;">
+                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                <div class="campo"><label>Nombre(s)</label><input type="text" id="nombre" name="nombre" maxlength="80" required></div>
+                <div class="campo"><label>Apellidos</label><input type="text" id="apellidos" name="apellidos" maxlength="100" required></div>
+                <div class="campo"><label>Correo</label><input type="email" id="correo" name="correo" maxlength="120" required></div>
+                <div class="campo"><label>Teléfono</label><input type="text" id="telefono" name="telefono" maxlength="10"></div>
+                <div class="campo"><label>Dirección</label><input type="text" id="direccion" name="direccion" maxlength="200"></div>
+                <div class="campo"><label>Contraseña (8 o más, letras y números)</label><input type="password" id="contrasena" name="contrasena" minlength="8" maxlength="72" autocomplete="new-password" required></div>
+                <div class="campo">
+                    <label>Rol</label>
+                    <select name="rol">
                         <option value="2">CLIENTE</option>
                         <option value="1">ADMINISTRADOR</option>
                     </select>
@@ -101,54 +142,69 @@ $resultado = $conn->query($sql_consulta);
 
                 <hr style="border:0; border-top:1px dashed #ccc; margin:15px 0;">
                 <h4>Datos de la Cuenta</h4>
-                <div><label style="font-size:12px; font-weight:bold;">Número de Cuenta Único</label><input type="text" id="num_cuenta" name="num_cuenta" style="width:100%; padding:8px; margin:5px 0 12px;" required></div>
-                <div>
-                    <label style="font-size:12px; font-weight:bold;">Tipo de Cuenta</label>
-                    <select name="tipo_cuenta" style="width:100%; padding:8px; margin:5px 0 12px; background:#fff;">
+                <div class="campo"><label>Número de Cuenta Único</label><input type="text" id="num_cuenta" name="num_cuenta" maxlength="20" required></div>
+                <div class="campo">
+                    <label>Tipo de Cuenta</label>
+                    <select name="tipo_cuenta">
                         <option value="DEBITO">DÉBITO</option>
                         <option value="AHORRO">AHORRO</option>
                     </select>
                 </div>
-                <div><label style="font-size:12px; font-weight:bold;">Saldo Inicial ($)</label><input type="number" id="saldo" name="saldo" step="0.01" value="0.00" style="width:100%; padding:8px; margin:5px 0 12px;" required></div>
+                <div class="campo"><label>Saldo Inicial ($)</label><input type="number" id="saldo" name="saldo" step="0.01" min="0" value="0.00" required></div>
 
-                <button type="submit" name="registrar" style="background:#48ae64; color:white; border:none; padding:12px; width:100%; font-weight:bold; cursor:pointer; border-radius:4px; margin-top:10px;">Registrar Todo</button>
+                <button type="submit" name="registrar" class="btn" style="background:#48ae64; width:100%; padding:12px;">Registrar Todo</button>
             </form>
         </div>
 
-        <div style="background: white; padding: 20px; border-radius:6px; box-shadow:0 4px 12px rgba(0,0,0,0.1); overflow-x:auto;">
-            <h3>Clientes en el Sistema</h3>
+        <div class="caja" style="overflow-x:auto;">
+            <h3>Usuarios en el Sistema</h3>
             <table style="width:100%; border-collapse:collapse; font-size:14px;">
                 <thead>
-                    <tr style="background:#072146; color:white;">
-                        <th style="padding:10px; text-align:left;">ID</th>
-                        <th style="padding:10px; text-align:left;">Nombre / Correo</th>
-                        <th style="padding:10px; text-align:left;">Rol</th>
-                        <th style="padding:10px; text-align:left;">No. Cuenta</th>
-                        <th style="padding:10px; text-align:left;">Tipo</th>
-                        <th style="padding:10px; text-align:left;">Saldo</th>
-                        <th style="padding:10px; text-align:center;">Acciones</th>
+                    <tr style="background:#072146; color:#fff;">
+                        <th>ID</th><th>Nombre / Correo</th><th>Rol</th><th>No. Cuenta</th>
+                        <th>Tipo</th><th>Saldo</th><th>Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <?php while($row = $resultado->fetch_assoc()): ?>
-                    <tr style="border-bottom:1px solid #eee;">
-                        <td style="padding:10px;"><?php echo $row['usuario_pk']; ?></td>
-                        <td style="padding:10px;"><strong><?php echo htmlspecialchars($row['nombre'] . " " . $row['apellidos']); ?></strong><br><span style="font-size:11px; color:#666;"><?php echo htmlspecialchars($row['correo']); ?></span></td>
-                        <td style="padding:10px;"><?php echo htmlspecialchars($row['nombre_rol']); ?></td>
-                        <td style="padding:10px;"><code><?php echo htmlspecialchars($row['num_cuenta'] ?? 'Sin Cuenta'); ?></code></td>
-                        <td style="padding:10px;"><?php echo htmlspecialchars($row['tipo_cuenta'] ?? '-'); ?></td>
-                        <td style="padding:10px; font-weight:bold; color:#072146;">$<?php echo number_format($row['saldo'] ?? 0, 2); ?></td>
-                        <td style="padding:10px; text-align:center;">
-                            <a href="reporte.php?id=<?php echo $row['usuario_pk']; ?>" target="_blank" style="background:#1973b8; color:white; padding:5px 10px; text-decoration:none; border-radius:4px; font-size:12px; font-weight:bold; display:inline-block; margin-right:5px;">📄 Estado</a>
-                            <a href="index.php?eliminar=<?php echo $row['usuario_pk']; ?>" onclick="return confirm('¿Seguro que deseas dar de baja este usuario?')" style="background:#ff4d4d; color:white; padding:5px 10px; text-decoration:none; border-radius:4px; font-size:12px; font-weight:bold; display:inline-block;">Eliminar</a>
+                <?php while ($row = $resultado->fetch_assoc()): ?>
+                    <tr style="border-bottom:1px solid #eee; <?= $row['activo'] ? '' : 'opacity:0.5;' ?>">
+                        <td><?= (int) $row['usuario_pk'] ?></td>
+                        <td><strong><?= e($row['nombre'] . ' ' . $row['apellidos']) ?></strong><br><span style="font-size:11px; color:#666;"><?= e($row['correo']) ?></span></td>
+                        <td><?= e($row['nombre_rol']) ?></td>
+                        <td><code><?= e($row['num_cuenta'] ?? 'Sin Cuenta') ?></code></td>
+                        <td><?= e($row['tipo_cuenta'] ?? '-') ?></td>
+                        <td style="font-weight:bold; color:#072146;">$<?= number_format((float) ($row['saldo'] ?? 0), 2) ?></td>
+                        <td style="white-space:nowrap;">
+                            <a href="reporte.php?id=<?= (int) $row['usuario_pk'] ?>" target="_blank" class="btn" style="background:#1973b8;">📄 Estado</a>
+                            <?php if ((int) $row['usuario_pk'] !== $id_admin): ?>
+                            <form method="POST" action="index.php" style="display:inline" onsubmit="return confirm('¿Confirmas este cambio?')">
+                                <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                                <?php if ($row['activo']): ?>
+                                    <button type="submit" name="baja" value="<?= (int) $row['usuario_pk'] ?>" class="btn" style="background:#ff4d4d;">Dar de baja</button>
+                                <?php else: ?>
+                                    <button type="submit" name="reactivar" value="<?= (int) $row['usuario_pk'] ?>" class="btn" style="background:#48ae64;">Reactivar</button>
+                                <?php endif; ?>
+                            </form>
+                            <?php endif; ?>
                         </td>
                     </tr>
-                    <?php endwhile; ?>
+                <?php endwhile; ?>
                 </tbody>
             </table>
         </div>
     </div>
 
     <script src="app.js"></script>
+    <script>
+        <?php if ($aviso !== ''): ?>
+        alert(<?= json_encode($aviso) ?>);
+        <?php endif; ?>
+        // Vuelve a consultar al servidor si se regresa con las flechas
+        window.addEventListener('pageshow', function (ev) {
+            if (ev.persisted) location.reload();
+        });
+        // Cierre automático a los 5 minutos
+        setTimeout(function () { location.href = 'logout.php'; }, 5 * 60 * 1000);
+    </script>
 </body>
 </html>
