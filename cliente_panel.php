@@ -2,7 +2,7 @@
 require 'seguridad.php';
 exigir_rol($conn, 2); // Solo clientes, verificado en la base
 
-const MAX_OPERACION = 40000;
+const MAX_OPERACION = 50000; 
 const MAX_DIARIO    = 50000; // transferencias y retiros por día
 const COMPANIAS     = ['TELCEL', 'MOVISTAR', 'ATT', 'BAIT', 'UNEFON'];
 const RECARGAS      = [20, 30, 50, 100, 200, 500];
@@ -41,6 +41,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!preg_match('/^\d{1,7}(\.\d{1,2})?$/', $monto) || $monto <= 0 || $monto > MAX_OPERACION) {
         salir('Monto no válido. El máximo por operación es $20,000.');
     }
+        if ($tipo === 'DEPOSITO' && $monto > 20000) {
+        salir('El máximo por depósito es $20,000.');
+    }
     if ($nota === '') salir('Escribe un concepto o referencia.');
     if ($tipo === 'RECARGA') {
         if (!preg_match('/^\d{10}$/', $telefono)) salir('El teléfono debe tener 10 dígitos.');
@@ -71,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$dest) throw new DomainException('ERROR: LA CUENTA DESTINO NO TIENE REGISTRO VERIFIQUE E INTENTE NUEVAMENTE.');
             if ((int) $dest['cuenta_pk'] === $id_cuenta) throw new DomainException('ERROR: NO PUEDES TRANSFERIR DINERO A TU PROPIA CUENTA');
             $activo = $conn->execute_query('SELECT activo FROM usuario WHERE usuario_pk = ?', [$dest['usuario_fk']])->fetch_assoc();
-            if (empty($activo['activo'])) throw new DomainException('ERROR: LA CUENTA DESTINO NO SE ECUENTRA DISPONIBLE');
+            if (empty($activo['activo'])) throw new DomainException('ERROR: LA CUENTA DESTINO NO SE ENCUENTRA DISPONIBLE');
         }
 
         if ($es_transf || $tipo === 'RETIRO') {
@@ -80,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  WHERE cuenta_fk = ? AND fecha = CURDATE() AND tipo_transaccion IN ('T_ENVIADA', 'RETIRO')",
                 [$id_cuenta]
             )->fetch_assoc()['total'];
-            if ($hoy + $monto > MAX_DIARIO) throw new DomainException('ERROR: SUPERATE EL LIMITE $20,000.');
+            if ($hoy + $monto > MAX_DIARIO) throw new DomainException('Error: Alcanzaste el limite de movimientos el cual correponde a $50,000.');
         }
 
         $mov = 'INSERT INTO transaccion (tipo_transaccion, monto, fecha, hora, descripcion, cuenta_fk)
@@ -205,7 +208,7 @@ $nombre_usuario = mb_strtoupper($_SESSION['usuario_nombre'] ?? '');
                     </div>
                     <div class="grupo-input">
                         <label>Monto a Enviar ($)</label>
-                        <input type="number" name="monto_transferir" placeholder="0.00" min="0.01" max="10000" step="0.01" required>
+                        <input type="number" name="monto_transferir" placeholder="0.00" min="0.01" max="50000" step="0.01" required>
                     </div>
                     <div class="grupo-input">
                         <label>Concepto de Transferencia</label>
@@ -245,7 +248,7 @@ $nombre_usuario = mb_strtoupper($_SESSION['usuario_nombre'] ?? '');
                     </div>
                     <div class="grupo-input">
                         <label>Monto de la Operación ($)</label>
-                        <input type="number" name="monto" placeholder="0.00" min="0.01" max="10000" step="0.01" required>
+                        <input type="number" name="monto" placeholder="0.00" min="0.01" max="50000" step="0.01" required>
                     </div>
                     <div class="grupo-input">
                         <label>Referencia / Nota Breve</label>
