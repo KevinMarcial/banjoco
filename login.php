@@ -1,19 +1,16 @@
 <?php
 require 'seguridad.php';
 
-if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_SESSION['token'])) {
-    $activa = $conn->execute_query(
-        'SELECT 1 FROM sesion WHERE token_hash = ? AND fecha_fin IS NULL
-         AND ultima_actividad > NOW() - INTERVAL 5 MINUTE',
-        [hash('sha256', $_SESSION['token'])])->num_rows === 1;
-    if ($activa) {
-        header('Location: ' . ($_SESSION['usuario_rol'] == 1 ? 'index.php' : 'cliente_panel.php'));
-        exit;
-    }
-}
-
+$paneles = [1 => 'index.php', 2 => 'cliente_panel.php'];
 $error_msg = '';
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+
+// Si ya hay sesión válida, regresa a su panel
+$rol = rol_activo($conn);
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($paneles[$rol])) {
+    header('Location: ' . $paneles[$rol]);
+    exit;
+}
 
 if (isset($_POST['ingresar'])) {
     if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
@@ -22,10 +19,13 @@ if (isset($_POST['ingresar'])) {
 
     $u = $conn->execute_query(
         'SELECT *, bloqueado_hasta > NOW() AS bloqueado FROM usuario WHERE correo = ?',
-        [trim($_POST['correo'] ?? '')])->fetch_assoc();
+        [trim($_POST['correo'] ?? '')]
+    )->fetch_assoc();
 
-    if ($u && $u['activo'] && !$u['bloqueado']
-        && password_verify($_POST['contrasena'] ?? '', $u['contrasena'])) {
+    $correcta = $u && !$u['bloqueado']
+        && password_verify($_POST['contrasena'] ?? '', $u['contrasena']);
+
+    if ($correcta && $u['activo'] && isset($paneles[$u['rol_fk']])) {
         $id = $u['usuario_pk'];
         session_regenerate_id(true);
         $token = bin2hex(random_bytes(32));
@@ -35,22 +35,25 @@ if (isset($_POST['ingresar'])) {
         $conn->execute_query(
             'INSERT INTO sesion (fecha_inicio, ip, dispositivo, usuario_fk, token_hash, ultima_actividad)
              VALUES (NOW(), ?, ?, ?, ?, NOW())',
-            [$_SERVER['REMOTE_ADDR'], substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 100), $id, hash('sha256', $token)]);
+            [$_SERVER['REMOTE_ADDR'], substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 100), $id, hash('sha256', $token)]
+        );
 
         $_SESSION['token'] = $token;
         $_SESSION['usuario_id'] = $id;
         $_SESSION['usuario_nombre'] = $u['nombre'] . ' ' . $u['apellidos'];
         $_SESSION['usuario_rol'] = $u['rol_fk'];
-        header('Location: ' . ($u['rol_fk'] == 1 ? 'index.php' : 'cliente_panel.php'));
+        header('Location: ' . $paneles[$u['rol_fk']]);
         exit;
     }
 
-    if ($u && !$u['bloqueado']) {
+    if ($u && !$u['bloqueado'] && !$correcta) {
         $conn->execute_query(
             'UPDATE usuario SET
                bloqueado_hasta = IF(intentos_fallidos >= 4, NOW() + INTERVAL 15 MINUTE, NULL),
                intentos_fallidos = IF(intentos_fallidos >= 4, 0, intentos_fallidos + 1)
-             WHERE usuario_pk = ?', [$u['usuario_pk']]);
+             WHERE usuario_pk = ?',
+            [$u['usuario_pk']]
+        );
     }
     $error_msg = 'No fue posible iniciar sesión. Revisa tus datos o espera 15 minutos.';
 }
@@ -84,10 +87,10 @@ if (isset($_POST['ingresar'])) {
 
 <div class="login-box">
     <h2>BANJOCO</h2>
-    <?php if(!empty($error_msg)): ?>
-        <div class="alert-error"><?php echo $error_msg; ?></div>
+    <?php if ($error_msg): ?>
+        <div class="alert-error"><?php echo htmlspecialchars($error_msg); ?></div>
     <?php endif; ?>
-   <form action="login.php" method="POST">
+    <form action="login.php" method="POST">
         <input type="hidden" name="csrf" value="<?php echo $_SESSION['csrf']; ?>">
         <div class="grupo-input">
             <label>Correo Electrónico</label>
