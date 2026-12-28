@@ -32,7 +32,7 @@ function validarFormulario() {
         return false;
     }
 
-    if (!/^[A-Za-z0-9-]{4}$/.test(num_cuenta)) {
+    if (!/^[A-Za-z0-9-]{4, 20}$/.test(num_cuenta)) {
         alert("Error de validación: El número de cuenta debe tener de 4 a 20 letras, números o guiones.");
         return false;
     }

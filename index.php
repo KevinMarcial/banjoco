@@ -54,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($d('telefono') !== '' && !preg_match('/^\d{10}$/', $d('telefono'))) volver('El teléfono debe tener 10 dígitos.');
         if (!preg_match('/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/', $clave)) volver('La contrseña debe intregar letras y numeros');
         if (!in_array($rol, [1, 2], true)) volver('Rol no válido.');
-        if (!preg_match('/^[A-Za-z0-9-]{4}$/', $d('num_cuenta'))) volver('Número de cuenta no válido.');
+        if (!preg_match('/^[A-Za-z0-9-]{4,20}$/', $d('num_cuenta'))) volver('Número de cuenta no válido.');
         if (!in_array($d('tipo_cuenta'), ['DEBITO', 'AHORRO'], true)) volver('Tipo de cuenta no válido.');
         if (!preg_match('/^\d{1,9}(\.\d{1,2})?$/', $d('saldo'))) volver('Saldo inicial no válido.');
 
