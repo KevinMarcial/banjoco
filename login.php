@@ -24,7 +24,9 @@ if (isset($_POST['ingresar'])) {
 
     $correcta = $u && !$u['bloqueado']
         && password_verify($_POST['contrasena'] ?? '', $u['contrasena']);
-
+            $conn->execute_query(
+        'INSERT INTO auditoria (accion, fecha, usuario_fk, ip) VALUES (?, NOW(), ?, ?)',
+        [$correcta && $u['activo'] ? 'LOGIN_OK' : 'LOGIN_FALLIDO', $u['usuario_pk'] ?? null, $_SERVER['REMOTE_ADDR']]);
     if ($correcta && $u['activo'] && isset($paneles[$u['rol_fk']])) {
         $id = $u['usuario_pk'];
         session_regenerate_id(true);

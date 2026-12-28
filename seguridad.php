@@ -9,6 +9,8 @@ session_set_cookie_params([
 ]);
 session_start();
 header('Cache-Control: no-store');
+header('X-Frame-Options: DENY');
+header('X-Content-Type-Options: nosniff');
 require_once 'conexion.php';
 
 // Devuelve el rol si la sesión y el usuario son válidos en la base; si no, null
@@ -30,6 +32,7 @@ function rol_activo(mysqli $conn): ?int {
 function exigir_rol(mysqli $conn, int $rol): void {
     if (rol_activo($conn) !== $rol) {
         header('Location: login.php');
+
         exit;
     }
     $conn->execute_query(

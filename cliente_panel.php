@@ -77,13 +77,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (empty($activo['activo'])) throw new DomainException('ERROR: LA CUENTA DESTINO NO SE ENCUENTRA DISPONIBLE');
         }
 
-        if ($es_transf || $tipo === 'RETIRO') {
-            $hoy = $conn->execute_query(
+            if ($es_transf || in_array($tipo, ['RETIRO', 'APARTADO', 'RECARGA'], true)) {            $hoy = $conn->execute_query(
                 "SELECT COALESCE(SUM(monto), 0) AS total FROM transaccion
-                 WHERE cuenta_fk = ? AND fecha = CURDATE() AND tipo_transaccion IN ('T_ENVIADA', 'RETIRO')",
+                 WHERE cuenta_fk = ? AND fecha = CURDATE() AND tipo_transaccion IN ('T_ENVIADA', 'RETIRO', 'APARTADO', 'RECARGA')
                 [$id_cuenta]
             )->fetch_assoc()['total'];
             if ($hoy + $monto > MAX_DIARIO) throw new DomainException('Error: Alcanzaste el limite de movimientos el cual corresponde a $50,000.');
+        }
+
+                if ($tipo === 'DEPOSITO') {
+            $dep = $conn->execute_query(
+                "SELECT COALESCE(SUM(monto), 0) AS total FROM transaccion
+                 WHERE cuenta_fk = ? AND fecha = CURDATE() AND tipo_transaccion = 'DEPOSITO'",
+                [$id_cuenta])->fetch_assoc()['total'];
+            if ($dep + $monto > MAX_DIARIO) throw new DomainException('Alcanzaste el límite diario de depósitos.');
+        }
+        if ($tipo === 'PRESTAMO' && $conn->execute_query(
+                "SELECT 1 FROM prestamo WHERE usuario_fk = ? AND estado = 'PENDIENTE'", [$id_cliente])->num_rows) {
+            throw new DomainException('Ya tienes una solicitud de crédito pendiente.');
         }
 
         $mov = 'INSERT INTO transaccion (tipo_transaccion, monto, fecha, hora, descripcion, cuenta_fk)
