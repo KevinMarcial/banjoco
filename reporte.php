@@ -1,31 +1,54 @@
 <?php
-session_start();
-include("conexion.php");
+// OWASP ASVS 5.0.0 - V7 (sesiones): valida la sesión en la base y la inactividad
+require 'seguridad.php';
 
-if(!isset($_SESSION['usuario_id'])){
-    die("Acceso denegado. Por favor inicia sesión.");
+// V8 (autorización): solo administrador (1) o cliente (2) con sesión activa
+$rol = rol_activo($conn);
+if ($rol !== 1 && $rol !== 2) {
+    header('Location: login.php');
+    exit;
+}
+exigir_rol($conn, $rol); // Actualiza la última actividad
+
+// V8: el cliente solo ve sus datos; solo el administrador puede usar ?id=
+$id_sesion = (int) $_SESSION['usuario_id'];
+$id = ($rol === 1 && isset($_GET['id'])) ? (int) $_GET['id'] : $id_sesion;
+
+// V1 (codificación): escapa todo dato antes de mostrarlo
+function e($texto): string {
+    return htmlspecialchars((string) $texto, ENT_QUOTES, 'UTF-8');
 }
 
-// Lógica de Identificación Cruzada Inteligente
-if ($_SESSION['usuario_rol'] == 1 && isset($_GET['id'])) {
-    $id = intval($_GET['id']); // Admin consultando un cliente
-} else {
-    $id = intval($_SESSION['usuario_id']); // Cliente consultando su propio estado
+// V1: consulta preparada contra inyección SQL
+$data = $conn->execute_query(
+    'SELECT u.usuario_pk, u.nombre, u.apellidos, u.correo,
+            c.cuenta_pk, c.num_cuenta, c.tipo_cuenta, c.saldo
+     FROM usuario u
+     LEFT JOIN cuenta c ON c.usuario_fk = u.usuario_pk
+     WHERE u.usuario_pk = ?',
+    [$id]
+)->fetch_assoc();
+
+if (!$data) {
+    exit('Registro financiero no localizado en el core bancario.');
 }
 
-// Búsqueda preparada contra ataques de escalado de privilegios
-$stmt = $conn->prepare("SELECT u.*, c.* FROM usuario u LEFT JOIN cuenta c ON c.usuario_fk = u.usuario_pk WHERE u.usuario_pk = ?");
-$stmt->bind_param("i", $id);
-$stmt->execute();
-$data = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
-if(!$data){ 
-    die("Registro financiero no localizado en el core bancario."); 
+// V16 (registro de eventos): el administrador consulta datos de otro usuario
+if ($rol === 1 && $id !== $id_sesion) {
+    $conn->execute_query(
+        'INSERT INTO auditoria (accion, descripcion, fecha, usuario_afectado, usuario_fk, ip)
+         VALUES (?, ?, NOW(), ?, ?, ?)',
+        ['CONSULTA_ESTADO', 'Consulta de estado de cuenta', "ID $id", $id_sesion, $_SERVER['REMOTE_ADDR']]
+    );
 }
 
-$id_cuenta_aux = $data['cuenta_pk'] ?? 0;
-$movimientos = $conn->query("SELECT * FROM transaccion WHERE cuenta_fk = $id_cuenta_aux ORDER BY transaccion_pk DESC LIMIT 10");
+// V1: consulta preparada
+$movimientos = $conn->execute_query(
+    'SELECT fecha, hora, tipo_transaccion, descripcion, monto
+     FROM transaccion WHERE cuenta_fk = ?
+     ORDER BY transaccion_pk DESC LIMIT 10',
+    [(int) ($data['cuenta_pk'] ?? 0)]
+);
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -41,7 +64,7 @@ $movimientos = $conn->query("SELECT * FROM transaccion WHERE cuenta_fk = $id_cue
         .tabla-conceptos th { background-color: #072146; color: white; padding: 12px; text-align: left;}
         .tabla-conceptos td { padding: 12px; border-bottom: 1px solid #eef2f5; }
         .btn-imprimir { background: #48ae64; color: white; border: none; padding: 14px 28px; font-weight: bold; cursor: pointer; margin-bottom: 25px; border-radius: 4px; font-size: 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
-        
+
         @media print {
             .btn-imprimir { display: none; }
             body { padding: 0; background: #fff; }
@@ -58,15 +81,15 @@ $movimientos = $conn->query("SELECT * FROM transaccion WHERE cuenta_fk = $id_cue
             <div class="logo-banco">BANJOCO</div>
             <div style="text-align: right; font-size: 13px; color: #555;">
                 <strong>ESTADO DE CUENTA INTEGRAL</strong><br>
-                Generado: <?php echo date("d/m/Y H:i:s"); ?><br>
-                Auditoría Ref: BJC-00<?php echo $data['usuario_pk']; ?>
+                Generado: <?= date('d/m/Y H:i:s') ?><br>
+                Auditoría Ref: BJC-00<?= (int) $data['usuario_pk'] ?>
             </div>
         </div>
 
         <div style="margin-bottom: 25px; font-size: 14px; background: #f8fafc; padding: 15px; border-radius: 4px; border-left: 4px solid #072146;">
             <h4 style="color:#072146; margin:0 0 8px 0; font-size: 15px;">INFORMACIÓN DEL TITULAR</h4>
-            <strong>Cliente:</strong> <?php echo htmlspecialchars($data['nombre'] . " " . $data['apellidos']); ?><br>
-            <strong>Correo de Contacto:</strong> <?php echo htmlspecialchars($data['correo']); ?>
+            <strong>Cliente:</strong> <?= e($data['nombre'] . ' ' . $data['apellidos']) ?><br>
+            <strong>Correo de Contacto:</strong> <?= e($data['correo']) ?>
         </div>
 
         <table class="tabla-conceptos">
@@ -79,9 +102,9 @@ $movimientos = $conn->query("SELECT * FROM transaccion WHERE cuenta_fk = $id_cue
             </thead>
             <tbody>
                 <tr>
-                    <td><code><?php echo htmlspecialchars($data['num_cuenta'] ?? 'SIN CUENTA ASIGNADA'); ?></code></td>
-                    <td><?php echo htmlspecialchars($data['tipo_cuenta'] ?? 'N/A'); ?></td>
-                    <td style="text-align: right; font-weight: bold; font-size:16px; color: #072146;">$<?php echo number_format($data['saldo'] ?? 0, 2); ?> MXN</td>
+                    <td><code><?= e($data['num_cuenta'] ?? 'SIN CUENTA ASIGNADA') ?></code></td>
+                    <td><?= e($data['tipo_cuenta'] ?? 'N/A') ?></td>
+                    <td style="text-align: right; font-weight: bold; font-size:16px; color: #072146;">$<?= number_format((float) ($data['saldo'] ?? 0), 2) ?> MXN</td>
                 </tr>
             </tbody>
         </table>
@@ -97,14 +120,19 @@ $movimientos = $conn->query("SELECT * FROM transaccion WHERE cuenta_fk = $id_cue
                 </tr>
             </thead>
             <tbody>
-                <?php if($movimientos && $movimientos->num_rows > 0): ?>
-                    <?php while($m = $movimientos->fetch_assoc()): ?>
+                <?php if ($movimientos->num_rows > 0): ?>
+                    <?php while ($m = $movimientos->fetch_assoc()):
+                        $tipo = $m['tipo_transaccion'];
+                        $es_abono = strpos($tipo, 'DEPOSITO') !== false
+                            || strpos($tipo, 'RECIBIDA') !== false
+                            || strpos($tipo, 'PRESTAMO') !== false;
+                    ?>
                     <tr>
-                        <td><?php echo $m['fecha'] . ' ' . $m['hora']; ?></td>
-                        <td><span style="font-weight: bold; font-size: 11px; padding: 3px 6px; border-radius: 3px; background: #f0f4f8; color: #072146;"><?php echo $m['tipo_transaccion']; ?></span></td>
-                        <td><?php echo htmlspecialchars($m['descripcion']); ?></td>
-                        <td style="text-align: right; font-weight: bold; color: <?php echo (strpos($m['tipo_transaccion'], 'DEPOSITO')!==false || strpos($m['tipo_transaccion'], 'RECIBIDA')!==false || strpos($m['tipo_transaccion'], 'PRESTAMO')!==false) ? '#48ae64' : '#e53935'; ?>">
-                            <?php echo (strpos($m['tipo_transaccion'], 'DEPOSITO')!==false || strpos($m['tipo_transaccion'], 'RECIBIDA')!==false || strpos($m['tipo_transaccion'], 'PRESTAMO')!==false) ? '+' : '-'; ?>$<?php echo number_format($m['monto'], 2); ?>
+                        <td><?= e($m['fecha'] . ' ' . $m['hora']) ?></td>
+                        <td><span style="font-weight: bold; font-size: 11px; padding: 3px 6px; border-radius: 3px; background: #f0f4f8; color: #072146;"><?= e($tipo) ?></span></td>
+                        <td><?= e($m['descripcion']) ?></td>
+                        <td style="text-align: right; font-weight: bold; color: <?= $es_abono ? '#48ae64' : '#e53935' ?>">
+                            <?= $es_abono ? '+' : '-' ?>$<?= number_format((float) $m['monto'], 2) ?>
                         </td>
                     </tr>
                     <?php endwhile; ?>
@@ -113,16 +141,9 @@ $movimientos = $conn->query("SELECT * FROM transaccion WHERE cuenta_fk = $id_cue
                 <?php endif; ?>
             </tbody>
         </table>
+    </div>
 
-
-<?php
-$url_reporte = "http://192.168.0.103/banjoco/reporte.php?id=" . $data['usuario_pk'];
-?>
-<img src="https://api.qrserver.com/v1/create-qr-code/?size=110x110&data=<?php echo urlencode($url_reporte); ?>" 
-     alt="QR Bancario Validador" 
-     style="border: 4px solid white; border-radius: 4px;">
-
-<script>
+    <script>
         // Dispara la impresión nativa del sistema en cuanto el documento cargue por completo
         window.onload = function() {
             window.print();
