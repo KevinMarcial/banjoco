@@ -116,6 +116,46 @@ body {
     letter-spacing: 1px; /* Espaciado entre letras */
     font-weight: bolder; /* Grosor en negrita */
 }
+/* ===== DÉBITO: plata metálica con dorado, blanco y negro ===== */
+.tarjeta-saldo-top {
+    background: linear-gradient(135deg, #8e9297 0%, #e9ebee 22%, #ffffff 34%,
+                #c3c7cc 52%, #f4f5f7 72%, #9da1a7 100%);
+    color: #111111;
+    border: 1px solid #ffffff;
+    border-top: 4px solid #c9a227;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.35), inset 0 0 0 2px rgba(201,162,39,0.55);
+}
+.tarjeta-saldo-top .banco-chip-text,
+.tarjeta-saldo-top .monto-saldo,
+.tarjeta-saldo-top .etiqueta-saldo,
+.tarjeta-saldo-top .etiqueta-titular,
+.tarjeta-saldo-top .nombre-titular,
+.tarjeta-saldo-top .num-cuenta-tarjeta { color: #111111; }
+.tarjeta-saldo-top .badge-debito { background: #111111; color: #e6c65c; }
+.tarjeta-saldo-top .chip-tarjeta {
+    background: linear-gradient(135deg, #8a6d1d, #f7e08a, #b8901f);
+}
+.tarjeta-saldo-top .info-titular-tarjeta { border-top: 1px solid #c9a227; }
+
+/* ===== CRÉDITO: dorado metálico con plata y blanco ===== */
+.tarjeta-saldo-top.tarjeta-credito {
+    background: linear-gradient(135deg, #9c7a1c 0%, #e8c95a 22%, #fff4bf 35%,
+                #d4af37 55%, #f6df85 75%, #a47f1f 100%);
+    border: 1px solid #ffffff;
+    border-top: 4px solid #d9dde2;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.35), inset 0 0 0 2px rgba(255,255,255,0.7);
+}
+.tarjeta-credito .badge-debito {
+    background: linear-gradient(135deg, #cfd3d8, #ffffff, #b9bec4);
+    color: #111111;
+}
+.tarjeta-credito .chip-tarjeta {
+    background: linear-gradient(135deg, #9da1a7, #ffffff, #b4b9bf);
+}
+.tarjeta-credito .movimiento-credito {
+    color: #111111;
+    border-top: 1px solid rgba(255,255,255,0.85);
+}
 
 .etiqueta-saldo {
     font-size: 10px; /* Tamaño de fuente muy pequeño */

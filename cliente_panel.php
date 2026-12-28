@@ -39,9 +39,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         salir('Operación no válida.');
     }
     if (!preg_match('/^\d{1,7}(\.\d{1,2})?$/', $monto) || $monto <= 0 || $monto > MAX_OPERACION) {
-        salir('Monto no válido. El máximo por operación es $20,000.');
+        salir('Monto no válido. El máximo por operación es $50,000.');
     }
-        if ($tipo === 'DEPOSITO' && $monto > 20000) {
+    if ($tipo === 'DEPOSITO' && $monto > 20000) {
         salir('El máximo por depósito es $20,000.');
     }
     if ($nota === '') salir('Escribe un concepto o referencia.');
@@ -49,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!preg_match('/^\d{10}$/', $telefono)) salir('El teléfono debe tener 10 dígitos.');
         if (!in_array($compania, COMPANIAS, true)) salir('Compañía no válida.');
         if (!in_array((float) $monto, array_map('floatval', RECARGAS), true)) {
-            salir('El monto de recargas es aprtir de $20, $30, $50, $100, $200 hasta $500.');
+            salir('El monto de recargas es a partir de $20, $30, $50, $100, $200 hasta $500.');
         }
     }
 
@@ -83,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  WHERE cuenta_fk = ? AND fecha = CURDATE() AND tipo_transaccion IN ('T_ENVIADA', 'RETIRO')",
                 [$id_cuenta]
             )->fetch_assoc()['total'];
-            if ($hoy + $monto > MAX_DIARIO) throw new DomainException('Error: Alcanzaste el limite de movimientos el cual correponde a $50,000.');
+            if ($hoy + $monto > MAX_DIARIO) throw new DomainException('Error: Alcanzaste el limite de movimientos el cual corresponde a $50,000.');
         }
 
         $mov = 'INSERT INTO transaccion (tipo_transaccion, monto, fecha, hora, descripcion, cuenta_fk)
@@ -140,7 +140,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (Throwable $ex) {
         $conn->rollback();
         error_log($ex->getMessage());
-        salir('ERROR: NO SE PUDO COMPLETAR LA OPERACION INTENTE NUEVAMNETE.');
+        salir('ERROR: NO SE PUDO COMPLETAR LA OPERACION INTENTE NUEVAMENTE.');
     }
 }
 
@@ -166,10 +166,12 @@ $nombre_usuario = mb_strtoupper($_SESSION['usuario_nombre'] ?? '');
                 <span class="logo">BANJOCO</span>
                 <span class="badge-banca">Banca Digital</span>
             </div>
-            <div style="font-size: 13px;">
-                Bienvenido(a): <strong><?= e($nombre_usuario) ?></strong> |
-                <a href="logout.php" style="color:#ff6b6b; font-weight:bold; text-decoration:none; margin-left:10px;">Cerrar Sesión</a>
-            </div>
+            <div style="font-size:13px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+    <span>Bienvenido(a): <strong><?= e($nombre_usuario) ?></strong></span>
+    <a href="reporte.php" target="_blank" class="btn-estado-cuenta" style="width:auto; margin:0; padding:7px 12px;">Historial / Estado de Cuenta</a>
+    <a href="cambiar_contrasena.php" class="btn-estado-cuenta" style="width:auto; margin:0; padding:7px 12px;">Cambiar Contraseña</a>
+    <a href="logout.php" style="color:#ff6b6b; font-weight:bold; text-decoration:none;">Cerrar Sesión</a>
+</div>
         </div>
     </nav>
 
@@ -193,9 +195,22 @@ $nombre_usuario = mb_strtoupper($_SESSION['usuario_nombre'] ?? '');
                     </div>
                 </div>
             </div>
-
-            <a href="reporte.php" target="_blank" class="btn-estado-cuenta">Imprimir Estado de Cuenta</a>
-            <a href="cambiar_contrasena.php" class="btn-estado-cuenta">Cambiar Contraseña</a>
+            <?php
+            $credito = $conn->execute_query(
+                "SELECT COALESCE(SUM(monto), 0) AS total FROM prestamo
+                WHERE usuario_fk = ? AND estado = 'ACTIVO'", [$id_cliente])->fetch_assoc()['total'];
+            ?>
+            <?php if ($credito > 0): ?>
+            <div class="tarjeta-saldo-top tarjeta-credito" style="margin-top:15px;">
+                <div class="tarjeta-header-row">
+                    <span class="banco-chip-text">BANJOCO DIGITAL</span>
+                    <span class="badge-debito">CRÉDITO</span>
+                </div>
+                <div class="chip-tarjeta"></div>
+                <p class="etiqueta-saldo">Crédito otorgado</p>
+                <h2 class="monto-saldo">$<?= number_format((float) $credito, 2) ?></h2>
+            </div>
+<?php endif; ?>
         </div>
 
         <div class="grid-cajeros">

@@ -46,6 +46,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         volver($es_baja ? 'Usuario dado de baja.' : 'Usuario reactivado.');
     }
 
+    // ---------- APROBAR O NEGAR PRÉSTAMOS ----------
+    if (isset($_POST['aprobar']) || isset($_POST['negar'])) {
+        $estado = isset($_POST['aprobar']) ? 'ACTIVO' : 'RECHAZADO';
+        $id_prestamo = (int) ($_POST['aprobar'] ?? $_POST['negar']);
+        $pk = $conn->query("SHOW KEYS FROM prestamo WHERE Key_name = 'PRIMARY'")->fetch_assoc()['Column_name'];
+
+        try {
+            $conn->begin_transaction();
+            // Solo cambia si sigue PENDIENTE: evita decidir dos veces
+            $conn->execute_query(
+                "UPDATE prestamo SET estado = ? WHERE `$pk` = ? AND estado = 'PENDIENTE'",
+                [$estado, $id_prestamo]
+            );
+            if ($conn->affected_rows !== 1) {
+                $conn->rollback();
+                volver('La solicitud no existe o ya fue atendida.');
+            }
+            $due = $conn->execute_query("SELECT usuario_fk, monto FROM prestamo WHERE `$pk` = ?", [$id_prestamo])->fetch_assoc();
+
+            // Si se aprueba, abonar el dinero y registrar el movimiento
+            if ($estado === 'ACTIVO') {
+                $cta = $conn->execute_query(
+                    'SELECT c.cuenta_pk FROM cuenta c
+                     JOIN usuario u ON u.usuario_pk = c.usuario_fk
+                     WHERE c.usuario_fk = ? AND u.activo = 1 FOR UPDATE',
+                    [$due['usuario_fk']])->fetch_assoc();
+                if (!$cta) {
+                    $conn->rollback();
+                    volver('El cliente no tiene una cuenta activa.');
+                }
+                $conn->execute_query('UPDATE cuenta SET saldo = saldo + ? WHERE cuenta_pk = ?',
+                    [$due['monto'], $cta['cuenta_pk']]);
+                $conn->execute_query(
+                    "INSERT INTO transaccion (tipo_transaccion, monto, fecha, hora, descripcion, cuenta_fk)
+                     VALUES ('PRESTAMO', ?, CURDATE(), CURTIME(), 'Crédito aprobado', ?)",
+                    [$due['monto'], $cta['cuenta_pk']]);
+            }
+
+            bitacora($conn, "PRESTAMO_$estado", "ID {$due['usuario_fk']}", $id_admin);
+            $conn->commit();
+            volver($estado === 'ACTIVO' ? 'Préstamo aprobado.' : 'Préstamo negado.');
+        } catch (mysqli_sql_exception $e) {
+            $conn->rollback();
+            error_log($e->getMessage());
+            volver('No se pudo actualizar la solicitud.');
+        }
+    }
+
     // ---------- ALTA DE USUARIO Y CUENTA ----------
     if (isset($_POST['registrar'])) {
         $d = fn(string $k): string => trim((string) ($_POST[$k] ?? ''));
@@ -103,6 +151,15 @@ $resultado = $conn->query(
      ORDER BY u.activo DESC, u.usuario_pk'
 );
 
+$pk_prestamo = $conn->query("SHOW KEYS FROM prestamo WHERE Key_name = 'PRIMARY'")->fetch_assoc()['Column_name'];
+$pendientes = $conn->query(
+    "SELECT p.`$pk_prestamo` AS id, p.monto, p.plazo, p.fecha_inicio, u.nombre, u.apellidos
+     FROM prestamo p
+     JOIN usuario u ON u.usuario_pk = p.usuario_fk
+     WHERE p.estado = 'PENDIENTE'
+     ORDER BY p.`$pk_prestamo`"
+)->fetch_all(MYSQLI_ASSOC);
+
 function e($texto): string {
     return htmlspecialchars((string) $texto, ENT_QUOTES, 'UTF-8');
 }
@@ -126,8 +183,7 @@ function e($texto): string {
     <nav class="navbar" style="background:#072146; color:#fff; padding:15px; display:flex; justify-content:space-between;">
         <div><span style="font-size:22px; font-weight:bold;">BANJOCO</span> <span style="font-size:12px; background:#48ae64; padding:3px 6px; border-radius:3px;">Módulo Administrativo</span></div>
         <div style="font-size:14px;">
-            Admin: <strong><?= e($_SESSION['usuario_nombre']) ?></strong> | <a href="logout.php" style="color:#ff6b6b; font-weight:bold; text-decoration:none;">Salir</a>
-            <a href="cambiar_contrasena.php" class="btn" style="background:#48ae64; margin:0 10px;">Cambiar contraseña</a>
+            Admin: <strong><?= e($_SESSION['usuario_nombre']) ?></strong> | <a href="cambiar_contrasena.php" class="btn" style="background:#48ae64; margin:0 10px;">Cambiar contraseña</a> <a href="logout.php" style="color:#ff6b6b; font-weight:bold; text-decoration:none;">Salir</a>
         </div>
     </nav>
 
@@ -141,13 +197,11 @@ function e($texto): string {
                 <div class="campo"><label>Correo</label><input type="email" id="correo" name="correo" maxlength="120" required></div>
                 <div class="campo"><label>Teléfono</label><input type="text" id="telefono" name="telefono" maxlength="10"></div>
                 <div class="campo"><label>Dirección</label><input type="text" id="direccion" name="direccion" maxlength="200"></div>
-                <div class="campo"><label>Contraseña (Debe de tener letras y numeros)</label>   
-                <input type="password" id="contrasena" name="contrasena" minlength="8"
-                                 maxlength="72" autocomplete="new-password" required>
-                                    </div>
+                <div class="campo"><label>Contraseña (Debe de tener letras y números)</label>
+                <input type="password" id="contrasena" name="contrasena" minlength="8" maxlength="72" autocomplete="new-password" required>
+                </div>
 
-                <button type="button" style="margin-bottom:12px; cursor:pointer;" onclick="contrasena.type = contrasena.type === 'password' ? 'text' : 'password'; this.textContent = 
-                contrasena.type === 'password' ? 'Ver' : 'Ocultar';"> Ver</button>
+                <button type="button" style="margin-bottom:12px; cursor:pointer;" onclick="contrasena.type = contrasena.type === 'password' ? 'text' : 'password'; this.textContent = contrasena.type === 'password' ? 'Ver' : 'Ocultar';">Ver</button>
                 <div class="campo">
                     <label>Rol</label>
                     <select name="rol">
@@ -172,6 +226,8 @@ function e($texto): string {
             </form>
         </div>
 
+        <!-- Columna derecha: usuarios y, debajo, solicitudes -->
+        <div style="display:flex; flex-direction:column; gap:25px; align-self:start; min-width:0;">
         <div class="caja" style="overflow-x:auto;">
             <h3>Usuarios en el Sistema</h3>
             <table style="width:100%; border-collapse:collapse; font-size:14px;">
@@ -207,6 +263,35 @@ function e($texto): string {
                 <?php endwhile; ?>
                 </tbody>
             </table>
+        </div>
+
+    <div class="caja" style="overflow-x:auto;">
+        <h3>Solicitudes de préstamo pendientes (<?= count($pendientes) ?>)</h3>
+        <?php if (!$pendientes): ?>
+            <p>No hay solicitudes pendientes.</p>
+        <?php else: ?>
+            <table style="width:100%; border-collapse:collapse; font-size:14px;">
+                <tr style="background:#072146; color:#fff;">
+                    <th>Cliente</th><th>Monto</th><th>Plazo</th><th>Fecha</th><th>Decisión</th>
+                </tr>
+                <?php foreach ($pendientes as $p): ?>
+                <tr style="border-bottom:1px solid #eee;">
+                    <td><?= e($p['nombre'] . ' ' . $p['apellidos']) ?></td>
+                    <td>$<?= number_format((float) $p['monto'], 2) ?></td>
+                    <td><?= (int) $p['plazo'] ?> meses</td>
+                    <td><?= e($p['fecha_inicio']) ?></td>
+                    <td>
+                        <form method="POST" action="index.php" onsubmit="return confirm('¿Confirmas la decisión?')">
+                            <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
+                            <button type="submit" name="aprobar" value="<?= (int) $p['id'] ?>" class="btn" style="background:#48ae64;">Aprobar</button>
+                            <button type="submit" name="negar" value="<?= (int) $p['id'] ?>" class="btn" style="background:#ff4d4d;">Negar</button>
+                        </form>
+                    </td>
+                </tr>
+                <?php endforeach; ?>
+            </table>
+        <?php endif; ?>
+    </div>
         </div>
     </div>
 
