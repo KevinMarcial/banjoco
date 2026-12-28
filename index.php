@@ -127,6 +127,7 @@ function e($texto): string {
         <div><span style="font-size:22px; font-weight:bold;">BANJOCO</span> <span style="font-size:12px; background:#48ae64; padding:3px 6px; border-radius:3px;">Módulo Administrativo</span></div>
         <div style="font-size:14px;">
             Admin: <strong><?= e($_SESSION['usuario_nombre']) ?></strong> | <a href="logout.php" style="color:#ff6b6b; font-weight:bold; text-decoration:none;">Salir</a>
+            <a href="cambiar_contrasena.php" class="btn" style="background:#48ae64; margin:0 10px;">Cambiar contraseña</a>
         </div>
     </nav>
 

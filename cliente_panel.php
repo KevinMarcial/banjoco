@@ -195,6 +195,7 @@ $nombre_usuario = mb_strtoupper($_SESSION['usuario_nombre'] ?? '');
             </div>
 
             <a href="reporte.php" target="_blank" class="btn-estado-cuenta">Imprimir Estado de Cuenta</a>
+            <a href="cambiar_contrasena.php" class="btn-estado-cuenta">Cambiar Contraseña</a>
         </div>
 
         <div class="grid-cajeros">
