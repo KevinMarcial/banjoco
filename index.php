@@ -32,6 +32,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($id === $id_admin) {
             volver('No puedes dar de baja tu propia cuenta.');
         }
+        if (!$conn->execute_query('SELECT 1 FROM usuario WHERE usuario_pk = ?', [$id])->fetch_row()) {
+            volver('El usuario no existe.');
+        }
 
         $conn->begin_transaction();
         $conn->execute_query('UPDATE usuario SET activo = ? WHERE usuario_pk = ?', [$es_baja ? 0 : 1, $id]);
@@ -52,7 +55,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($d('nombre') === '' || $d('apellidos') === '') volver('Escribe nombre y apellidos.');
         if (!filter_var($d('correo'), FILTER_VALIDATE_EMAIL)) volver('El correo no es válido.');
         if ($d('telefono') !== '' && !preg_match('/^\d{10}$/', $d('telefono'))) volver('El teléfono debe tener 10 dígitos.');
-        if (!preg_match('/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/', $clave)) volver('La contrseña debe intregar letras y numeros');
+        if (!preg_match('/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/', $clave)) volver('La contraseña debe incluir letras y números (mínimo 8 caracteres).');
+
+        // OWASP ASVS 5.0.0 - V6: rechazar contraseñas comunes
+        $comunes = file('C:/MAMP/banjoco_config/contrasenas_comunes.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if ($comunes === false) volver('No se pudo validar la contraseña.');
+        if (in_array(mb_strtolower($clave), $comunes, true)) volver('Esa contraseña es muy común, elige otra.');
+
         if (!in_array($rol, [1, 2], true)) volver('Rol no válido.');
         if (!preg_match('/^[A-Za-z0-9-]{4,20}$/', $d('num_cuenta'))) volver('Número de cuenta no válido.');
         if (!in_array($d('tipo_cuenta'), ['DEBITO', 'AHORRO'], true)) volver('Tipo de cuenta no válido.');
@@ -137,7 +146,7 @@ function e($texto): string {
                                     </div>
 
                 <button type="button" style="margin-bottom:12px; cursor:pointer;" onclick="contrasena.type = contrasena.type === 'password' ? 'text' : 'password'; this.textContent = 
-                contrasena.type === 'password' ? 'Visualizar' : 'Ocultar';"> Ver</button>
+                contrasena.type === 'password' ? 'Ver' : 'Ocultar';"> Ver</button>
                 <div class="campo">
                     <label>Rol</label>
                     <select name="rol">
@@ -212,7 +221,6 @@ function e($texto): string {
         // Cierre automático a los 5 minutos
         setTimeout(function () { location.href = 'logout.php'; }, 5 * 60 * 1000);
     </script>
-</body>
 
 <script>
 function contador(id, texto) {
@@ -238,4 +246,5 @@ contador('contrasena', c => [
     /^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(c.value)
 ]);
 </script>
+</body>
 </html>
