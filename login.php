@@ -17,17 +17,32 @@ if (isset($_POST['ingresar'])) {
         exit('Solicitud no válida. Recarga la página.');
     }
 
+        $conn->begin_transaction(); // revisa los intentos de uno en uno
+
     $u = $conn->execute_query(
-        'SELECT *, bloqueado_hasta > NOW() AS bloqueado FROM usuario WHERE correo = ?',
+        'SELECT *, bloqueado_hasta > NOW() AS bloqueado FROM usuario WHERE correo = ? FOR UPDATE',
         [trim($_POST['correo'] ?? '')]
     )->fetch_assoc();
 
     $correcta = $u && !$u['bloqueado']
         && password_verify($_POST['contrasena'] ?? '', $u['contrasena']);
-            $conn->execute_query(
+
+    $conn->execute_query(
         'INSERT INTO auditoria (accion, fecha, usuario_fk, ip) VALUES (?, NOW(), ?, ?)',
         [$correcta && $u['activo'] ? 'LOGIN_OK' : 'LOGIN_FALLIDO', $u['usuario_pk'] ?? null, $_SERVER['REMOTE_ADDR']]);
-    if ($correcta && $u['activo'] && isset($paneles[$u['rol_fk']])) {
+
+    if ($u && !$u['bloqueado'] && !$correcta) {
+        $conn->execute_query(
+            'UPDATE usuario SET
+               bloqueado_hasta = IF(intentos_fallidos >= 4, NOW() + INTERVAL 15 MINUTE, NULL),
+               intentos_fallidos = IF(intentos_fallidos >= 4, 0, intentos_fallidos + 1)
+             WHERE usuario_pk = ?',
+            [$u['usuario_pk']]
+        );
+    }
+    $conn->commit();
+
+        if ($correcta && $u['activo'] && isset($paneles[$u['rol_fk']])) {
         $id = $u['usuario_pk'];
         session_regenerate_id(true);
         $token = bin2hex(random_bytes(32));
