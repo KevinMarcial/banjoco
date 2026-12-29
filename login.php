@@ -16,6 +16,16 @@ if (isset($_POST['ingresar'])) {
     if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
         exit('Solicitud no válida. Recarga la página.');
     }
+        // Límite por IP: 10 fallos en 20 minutos
+    $fallos = $conn->execute_query(
+        "SELECT COUNT(*) AS n FROM auditoria
+         WHERE accion = 'LOGIN_FALLIDO' AND ip = ? AND fecha > NOW() - INTERVAL 20 MINUTE",
+        [$_SERVER['REMOTE_ADDR']])->fetch_assoc()['n'];
+    if ($fallos >= 10) exit('Demasiados intentos. Espera 20 minutos.');
+
+      // Siempre verifica un hash, para que el tiempo no delate si el correo existe
+    $coincide = password_verify($clave, $u['contrasena'] ?? '$2y$10$LZ3OpdZ3taPcONKsvSF2nekRhVucB/yCibWTINRQlmUeXL6uMkQra');
+    $correcta = $u && !$u['bloqueado'] && $coincide;
 
         $conn->begin_transaction(); // revisa los intentos de uno en uno
 
