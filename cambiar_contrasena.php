@@ -50,8 +50,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Mismo límite que el login: al quinto fallo se bloquea 15 minutos
             $conn->execute_query(
                 'UPDATE usuario SET
-                   bloqueado_hasta = IF(intentos_fallidos >= 4, NOW() + INTERVAL 15 MINUTE, bloqueado_hasta),
-                   intentos_fallidos = IF(intentos_fallidos >= 4, 0, intentos_fallidos + 1)
+                   bloqueado_hasta = IF(intentos_fallidos >= 5, NOW() + INTERVAL 20 MINUTE, bloqueado_hasta),
+                   intentos_fallidos = IF(intentos_fallidos >= 5, 0, intentos_fallidos + 1)
                  WHERE usuario_pk = ?',
                 [$id]
             );
