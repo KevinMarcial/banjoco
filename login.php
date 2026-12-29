@@ -60,6 +60,9 @@ if (isset($_POST['ingresar'])) {
         $_SESSION['usuario_nombre'] = $u['nombre'] . ' ' . $u['apellidos'];
         $_SESSION['usuario_rol'] = $u['rol_fk'];
         header('Location: ' . $paneles[$u['rol_fk']]);
+   
+    $error_msg = 'No fue posible iniciar sesión. Revisa tus datos o espera 15 minutos.';
+
         exit;
     }
 }
