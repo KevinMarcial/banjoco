@@ -9,12 +9,6 @@ const RECARGAS      = [20, 30, 50, 100, 200, 500];
 
 $id_cliente = (int) $_SESSION['usuario_id'];
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-    $recientes = $conn->execute_query(
-        "SELECT COUNT(*) AS n FROM auditoria
-         WHERE usuario_fk = ? AND fecha > NOW() - INTERVAL 1 MINUTE
-           AND accion IN ('TRANSFERENCIA','DEPOSITO','RETIRO','PRESTAMO','APARTADO','RECARGA')",
-        [$id_cliente])->fetch_assoc()['n'];
-    if ($recientes >= 5) {
         salir('Demasiadas operaciones. Espera un minuto.');
     }
 function salir(string $msg): void {
@@ -32,6 +26,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         salir('Solicitud no válida o repetida.');
     }
     $_SESSION['csrf'] = bin2hex(random_bytes(32)); // un solo uso: evita envíos dobles
+        $recientes = $conn->execute_query(
+        "SELECT COUNT(*) AS n FROM auditoria
+         WHERE usuario_fk = ? AND fecha > NOW() - INTERVAL 1 MINUTE
+           AND accion IN ('TRANSFERENCIA','DEPOSITO','RETIRO','PRESTAMO','APARTADO','RECARGA')",
+        [$id_cliente])->fetch_assoc()['n'];
+    if ($recientes >= 5) {
+        salir('Demasiadas operaciones. Espera un minuto.');
+    }
 
     $es_transf = isset($_POST['enviar_transferencia']);
     $tipo = $es_transf ? 'TRANSFERENCIA' : (string) ($_POST['tipo_transaccion'] ?? '');
@@ -42,6 +44,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $compania = (string) ($_POST['compania'] ?? '');
 
     // ---------- VALIDACIONES ----------
+     if (!$es_transf && $tipo === 'TRANSFERENCIA') salir('Operación no válida.');
+
     if (!in_array($tipo, ['TRANSFERENCIA', 'DEPOSITO', 'RETIRO', 'PRESTAMO', 'APARTADO', 'RECARGA'], true)) {
         salir('Operación no válida.');
     }
