@@ -9,8 +9,6 @@ const RECARGAS      = [20, 30, 50, 100, 200, 500];
 
 $id_cliente = (int) $_SESSION['usuario_id'];
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-        salir('Demasiadas operaciones. Espera un minuto.');
-    }
 function salir(string $msg): void {
     $_SESSION['aviso'] = $msg;
     header('Location: cliente_panel.php');
