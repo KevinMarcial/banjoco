@@ -9,7 +9,14 @@ const RECARGAS      = [20, 30, 50, 100, 200, 500];
 
 $id_cliente = (int) $_SESSION['usuario_id'];
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
-
+    $recientes = $conn->execute_query(
+        "SELECT COUNT(*) AS n FROM auditoria
+         WHERE usuario_fk = ? AND fecha > NOW() - INTERVAL 1 MINUTE
+           AND accion IN ('TRANSFERENCIA','DEPOSITO','RETIRO','PRESTAMO','APARTADO','RECARGA')",
+        [$id_cliente])->fetch_assoc()['n'];
+    if ($recientes >= 5) {
+        salir('Demasiadas operaciones. Espera un minuto.');
+    }
 function salir(string $msg): void {
     $_SESSION['aviso'] = $msg;
     header('Location: cliente_panel.php');
@@ -79,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($es_transf || in_array($tipo, ['RETIRO', 'APARTADO', 'RECARGA'], true)) {            $hoy = $conn->execute_query(
                 "SELECT COALESCE(SUM(monto), 0) AS total FROM transaccion
-                 WHERE cuenta_fk = ? AND fecha = CURDATE() AND tipo_transaccion IN ('T_ENVIADA', 'RETIRO', 'APARTADO', 'RECARGA')
+                 WHERE cuenta_fk = ? AND fecha = CURDATE() AND tipo_transaccion IN ('T_ENVIADA', 'RETIRO', 'APARTADO', 'RECARGA')",
                 [$id_cuenta]
             )->fetch_assoc()['total'];
             if ($hoy + $monto > MAX_DIARIO) throw new DomainException('Error: Alcanzaste el limite de movimientos el cual corresponde a $50,000.');
