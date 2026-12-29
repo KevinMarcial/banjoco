@@ -11,6 +11,10 @@ session_start();
 header('Cache-Control: no-store');
 header('X-Frame-Options: DENY');
 header('X-Content-Type-Options: nosniff');
+header("Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
+header('Referrer-Policy: same-origin');
+header_remove('X-Powered-By');
+
 require_once 'conexion.php';
 
 // Devuelve el rol si la sesión y el usuario son válidos en la base; si no, null
