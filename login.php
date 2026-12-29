@@ -62,17 +62,6 @@ if (isset($_POST['ingresar'])) {
         header('Location: ' . $paneles[$u['rol_fk']]);
         exit;
     }
-
-    if ($u && !$u['bloqueado'] && !$correcta) {
-        $conn->execute_query(
-            'UPDATE usuario SET
-               bloqueado_hasta = IF(intentos_fallidos >= 4, NOW() + INTERVAL 15 MINUTE, NULL),
-               intentos_fallidos = IF(intentos_fallidos >= 4, 0, intentos_fallidos + 1)
-             WHERE usuario_pk = ?',
-            [$u['usuario_pk']]
-        );
-    }
-    $error_msg = 'No fue posible iniciar sesión. Revisa tus datos o espera 15 minutos.';
 }
 ?>
 <!DOCTYPE html>
