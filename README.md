@@ -13,7 +13,7 @@ Cuenta con dos perfiles:
 - **Administrador:** gestiona usuarios, aprueba o rechaza préstamos y supervisa los estados de cuenta.
 
 ## Capturas / Evidencias de funcionamiento
-![Inicio de sesión](Capturas/login.png)
+![Inicio de sesión](Capturas/Login.png)
 ![Panel del cliente](Capturas/panel_cliente.png)
 ![Panel del administrador](Capturas/panel_admin.png)
 ![Estado de cuenta](Capturas/estado_cuenta.png)
