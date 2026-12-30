@@ -38,12 +38,12 @@ function validarFormulario() {
     }
 
     if (isNaN(saldo) || saldo < 0) {
-        alert("⚠️ Validación: El saldo inicial es obligatorio y no puede ser negativo.");
+        alert("Error de validación: El saldo inicial es obligatorio y no puede ser negativo.");
         return false;
     }
 
     if (!/^\d{1,9}(\.\d{1,2})?$/.test(saldoTexto)) {
-        alert("⚠️ Validación: El saldo admite máximo 9 dígitos y 2 decimales.");
+        alert("Error de validación: El saldo admite máximo 9 dígitos y 2 decimales.");
         return false;
     }
 
