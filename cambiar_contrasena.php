@@ -5,8 +5,7 @@ require 'seguridad.php';
 // V8: solo administrador (1) o cliente (2) con sesión activa
 $rol = rol_activo($conn);
 if ($rol !== 1 && $rol !== 2) {
-    header('Location: login.php');
-    exit;
+    sesion_terminada($conn);
 }
 exigir_rol($conn, $rol);
 
@@ -23,8 +22,8 @@ function e($texto): string {
 function validar_nueva(string $actual, string $nueva, string $confirmar): string {
     if ($nueva !== $confirmar) return 'La confirmación no coincide.';
     if ($nueva === $actual) return 'La nueva contraseña debe ser diferente a la actual.';
-    if (!preg_match('/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/', $nueva)) {
-        return 'La contraseña debe incluir letras y números (mínimo 8 caracteres).';
+    if (mb_strlen($nueva) < 8 || strlen($nueva) > 72) {
+        return 'La contraseña debe tener mínimo 8 caracteres y máximo 72 bytes.';
     }
     $comunes = file('C:/MAMP/banjoco_config/contrasenas_comunes.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
     if ($comunes === false) return 'No se pudo validar la contraseña.';
@@ -50,14 +49,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Mismo límite que el login: al quinto fallo se bloquea 15 minutos
             $conn->execute_query(
                 'UPDATE usuario SET
-                   bloqueado_hasta = IF(intentos_fallidos >= 5, NOW() + INTERVAL 20 MINUTE, bloqueado_hasta),
-                   intentos_fallidos = IF(intentos_fallidos >= 5, 0, intentos_fallidos + 1)
+                   bloqueado_hasta = IF(intentos_fallidos >= 4, NOW() + INTERVAL 15 MINUTE, bloqueado_hasta),
+                   intentos_fallidos = IF(intentos_fallidos >= 4, 0, intentos_fallidos + 1)
                  WHERE usuario_pk = ?',
                 [$id]
             );
             $bloqueado = $conn->execute_query(
                 'SELECT bloqueado_hasta > NOW() AS b FROM usuario WHERE usuario_pk = ?', [$id]
             )->fetch_assoc()['b'];
+            registrar_evento($conn, $bloqueado ? 'CUENTA_BLOQUEADA' : 'CAMBIO_CONTRASENA_FALLIDO',
+                'Contraseña actual incorrecta', $id);
             if ($bloqueado) {
                 cerrar_sesiones($conn, $id);
                 header('Location: login.php');
@@ -70,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($error === '') {
                 $conn->begin_transaction();
                 $conn->execute_query(
-                    'UPDATE usuario SET contrasena = ?, intentos_fallidos = 0 WHERE usuario_pk = ?',
+                    'UPDATE usuario SET contrasena = ?, intentos_fallidos = 0, debe_cambiar = 0 WHERE usuario_pk = ?',
                     [password_hash($nueva, PASSWORD_DEFAULT), $id]
                 );
                 cerrar_sesiones($conn, $id);
@@ -121,7 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <input type="hidden" name="csrf" value="<?= e($_SESSION['csrf']) ?>">
             <label>Contraseña actual</label>
             <input type="password" name="actual" autocomplete="current-password" required>
-            <label>Nueva contraseña (letras y números, mínimo 8)</label>
+            <label>Nueva contraseña (mínimo 8 caracteres)</label>
             <input type="password" name="nueva" minlength="8" maxlength="72" autocomplete="new-password" required>
             <label>Confirma la nueva contraseña</label>
             <input type="password" name="confirmar" minlength="8" maxlength="72" autocomplete="new-password" required>
