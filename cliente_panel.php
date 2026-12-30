@@ -15,6 +15,13 @@ function salir(string $msg): void {
     exit;
 }
 
+// Registra el rechazo en la bitácora y avisa al cliente
+function rechazar(string $msg): void {
+    global $conn, $id_cliente;
+    registrar_evento($conn, 'OPERACION_RECHAZADA', mb_substr($msg, 0, 200), $id_cliente);
+    salir($msg);
+}
+
 function e($texto): string {
     return htmlspecialchars((string) $texto, ENT_QUOTES, 'UTF-8');
 }
@@ -27,7 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $recientes = $conn->execute_query(
         "SELECT COUNT(*) AS n FROM auditoria
          WHERE usuario_fk = ? AND fecha > NOW() - INTERVAL 1 MINUTE
-           AND accion IN ('TRANSFERENCIA','DEPOSITO','RETIRO','PRESTAMO','APARTADO','RECARGA')",
+           AND accion IN ('TRANSFERENCIA','DEPOSITO','RETIRO','PRESTAMO','APARTADO','RECARGA','OPERACION_RECHAZADA')",
         [$id_cliente])->fetch_assoc()['n'];
     if ($recientes >= 5) {
         salir('Demasiadas operaciones. Espera un minuto.');
@@ -42,23 +49,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $compania = (string) ($_POST['compania'] ?? '');
 
     // ---------- VALIDACIONES ----------
-     if (!$es_transf && $tipo === 'TRANSFERENCIA') salir('Operación no válida.');
+     if (!$es_transf && $tipo === 'TRANSFERENCIA') rechazar('Operación no válida.');
 
     if (!in_array($tipo, ['TRANSFERENCIA', 'DEPOSITO', 'RETIRO', 'PRESTAMO', 'APARTADO', 'RECARGA'], true)) {
-        salir('Operación no válida.');
+        rechazar('Operación no válida.');
     }
     if (!preg_match('/^\d{1,7}(\.\d{1,2})?$/', $monto) || $monto <= 0 || $monto > MAX_OPERACION) {
-        salir('Monto no válido. El máximo por operación es $50,000.');
+        rechazar('Monto no válido. El máximo por operación es $50,000.');
     }
     if ($tipo === 'DEPOSITO' && $monto > 20000) {
-        salir('El máximo por depósito es $20,000.');
+        rechazar('El máximo por depósito es $20,000.');
     }
-    if ($nota === '') salir('Escribe un concepto o referencia.');
+    if ($nota === '') rechazar('Escribe un concepto o referencia.');
     if ($tipo === 'RECARGA') {
-        if (!preg_match('/^\d{10}$/', $telefono)) salir('El teléfono debe tener 10 dígitos.');
-        if (!in_array($compania, COMPANIAS, true)) salir('Compañía no válida.');
+        if (!preg_match('/^\d{10}$/', $telefono)) rechazar('El teléfono debe tener 10 dígitos.');
+        if (!in_array($compania, COMPANIAS, true)) rechazar('Compañía no válida.');
         if (!in_array((float) $monto, array_map('floatval', RECARGAS), true)) {
-            salir('El monto de recargas es a partir de $20, $30, $50, $100, $200 hasta $500.');
+            rechazar('El monto de recargas es a partir de $20, $30, $50, $100, $200 hasta $500.');
         }
     }
 
@@ -156,7 +163,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         salir($tipo === 'PRESTAMO' ? 'Solicitud de crédito enviada.' : 'Operación realizada con éxito.');
     } catch (DomainException $ex) {
         $conn->rollback();
-        salir($ex->getMessage());
+        rechazar($ex->getMessage());
     } catch (Throwable $ex) {
         $conn->rollback();
         error_log($ex->getMessage());
@@ -303,7 +310,7 @@ $nombre_usuario = mb_strtoupper($_SESSION['usuario_nombre'] ?? '');
         window.addEventListener('pageshow', function (ev) {
             if (ev.persisted) location.reload();
         });
-        setTimeout(function () { location.href = 'logout.php'; }, 5 * 60 * 1000);
+        setTimeout(function () { location.href = 'logout.php?m=inactividad'; }, 5 * 60 * 1000);
     </script>
 </body>
 </html>
