@@ -15,7 +15,7 @@ function bitacora(mysqli $conn, string $accion, string $afectado, int $admin): v
     $conn->execute_query(
         'INSERT INTO auditoria (accion, descripcion, fecha, usuario_afectado, usuario_fk, ip)
          VALUES (?, ?, NOW(), ?, ?, ?)',
-        [$accion, 'Desde el panel administrativo', $afectado, $admin, $_SERVER['REMOTE_ADDR']]
+        [$accion, "Desde el panel administrativo: $accion", $afectado, $admin, $_SERVER['REMOTE_ADDR']]
     );
 }
 
@@ -103,7 +103,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($d('nombre') === '' || $d('apellidos') === '') volver('Escribe nombre y apellidos.');
         if (!filter_var($d('correo'), FILTER_VALIDATE_EMAIL)) volver('El correo no es válido.');
         if ($d('telefono') !== '' && !preg_match('/^\d{10}$/', $d('telefono'))) volver('El teléfono debe tener 10 dígitos.');
-        if (!preg_match('/^(?=.*[A-Za-z])(?=.*\d).{8,72}$/', $clave)) volver('La contraseña debe incluir letras y números (mínimo 8 caracteres).');
+        if (mb_strlen($clave) < 8 || strlen($clave) > 72) volver('La contraseña debe tener mínimo 8 caracteres y máximo 72 bytes.');
+        foreach (['nombre' => 80, 'apellidos' => 100, 'correo' => 120, 'direccion' => 200] as $campo => $max) {
+            if (mb_strlen($d($campo)) > $max) volver("El campo $campo admite máximo $max caracteres.");
+        }
 
         // OWASP ASVS 5.0.0 - V6: rechazar contraseñas comunes
         $comunes = file('C:/MAMP/banjoco_config/contrasenas_comunes.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
@@ -118,8 +121,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $conn->begin_transaction();
             $conn->execute_query(
-                'INSERT INTO usuario (nombre, apellidos, correo, telefono, direccion, contrasena, fecha_registro, rol_fk)
-                 VALUES (?, ?, ?, ?, ?, ?, CURDATE(), ?)',
+                'INSERT INTO usuario (nombre, apellidos, correo, telefono, direccion, contrasena, fecha_registro, rol_fk, debe_cambiar)
+                 VALUES (?, ?, ?, ?, ?, ?, CURDATE(), ?, 1)',
                 [$d('nombre'), $d('apellidos'), $d('correo'), $d('telefono'), $d('direccion'),
                  password_hash($clave, PASSWORD_DEFAULT), $rol]
             );
@@ -128,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  VALUES (?, ?, ?, CURDATE(), ?)',
                 [$d('num_cuenta'), $d('saldo'), $d('tipo_cuenta'), $conn->insert_id]
             );
-            bitacora($conn, 'ALTA_USUARIO', $d('correo'), $id_admin);
+            registrar_evento($conn, 'ALTA_USUARIO', "Cuenta {$d('num_cuenta')}, saldo inicial {$d('saldo')}, rol $rol", $id_admin, $d('correo'));
             $conn->commit();
             volver('Usuario y cuenta registrados.');
         } catch (mysqli_sql_exception $e) {
@@ -197,7 +200,7 @@ function e($texto): string {
                 <div class="campo"><label>Correo</label><input type="email" id="correo" name="correo" maxlength="120" required></div>
                 <div class="campo"><label>Teléfono</label><input type="text" id="telefono" name="telefono" maxlength="10"></div>
                 <div class="campo"><label>Dirección</label><input type="text" id="direccion" name="direccion" maxlength="200"></div>
-                <div class="campo"><label>Contraseña (Debe de tener letras y números)</label>
+                <div class="campo"><label>Contraseña (mínimo 8 caracteres)</label>
                 <input type="password" id="contrasena" name="contrasena" minlength="8" maxlength="72" autocomplete="new-password" required>
                 </div>
 
@@ -305,7 +308,7 @@ function e($texto): string {
             if (ev.persisted) location.reload();
         });
         // Cierre automático a los 5 minutos
-        setTimeout(function () { location.href = 'logout.php'; }, 5 * 60 * 1000);
+        setTimeout(function () { location.href = 'logout.php?m=inactividad'; }, 5 * 60 * 1000);
     </script>
 
 <script>
@@ -328,8 +331,8 @@ contador('telefono', c => {
     return [c.value.length + '/10 dígitos', c.value.length === 10];
 });
 contador('contrasena', c => [
-    c.value.length + ' caracteres (mínimo 8, con letras y números)',
-    /^(?=.*[A-Za-z])(?=.*\d).{8,}$/.test(c.value)
+    [...c.value].length + ' caracteres (mínimo 8)',
+    [...c.value].length >= 8
 ]);
 </script>
 </body>
