@@ -5,8 +5,7 @@ require 'seguridad.php';
 // V8 (autorización): solo administrador (1) o cliente (2) con sesión activa
 $rol = rol_activo($conn);
 if ($rol !== 1 && $rol !== 2) {
-    header('Location: login.php');
-    exit;
+    sesion_terminada($conn);
 }
 exigir_rol($conn, $rol); // Actualiza la última actividad
 
