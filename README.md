@@ -13,10 +13,10 @@ Cuenta con dos perfiles:
 - **Administrador:** gestiona usuarios, aprueba o rechaza préstamos y supervisa los estados de cuenta.
 
 ## Capturas / Evidencias de funcionamiento
-![Inicio de sesión](capturas/login.png)
-![Panel del cliente](capturas/panel_cliente.png)
-![Panel del administrador](capturas/panel_admin.png)
-![Estado de cuenta](capturas/estado_cuenta.png)
+![Inicio de sesión](Capturas/login.png)
+![Panel del cliente](Capturas/panel_cliente.png)
+![Panel del administrador](Capturas/panel_admin.png)
+![Estado de cuenta](Capturas/estado_cuenta.png)
 
 ## Tecnologías y herramientas
 - **Backend:** PHP
