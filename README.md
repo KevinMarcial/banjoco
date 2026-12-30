@@ -16,7 +16,7 @@ Cuenta con dos perfiles:
 ![Inicio de sesión](Capturas/Login.png)
 ![Panel del cliente](Capturas/panel_cliente.png)
 ![Panel del administrador](Capturas/panel_admin.png)
-![Estado de cuenta](Capturas/estado_cuenta.png)
+![Estado de cuenta](Capturas/estado_de_cuenta.png)
 
 ## Tecnologías y herramientas
 - **Backend:** PHP
