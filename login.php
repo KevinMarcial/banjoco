@@ -2,6 +2,9 @@
 require 'seguridad.php';
 
 $paneles = [1 => 'index.php', 2 => 'cliente_panel.php'];
+$avisos = ['salida' => 'Cerraste sesión correctamente.',
+           'expirada' => 'Tu sesión se cerró. Inicia sesión de nuevo.'];
+$aviso = $avisos[(string) (is_string($_GET['m'] ?? null) ? $_GET['m'] : '')] ?? '';
 $error_msg = '';
 $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 
@@ -16,30 +19,22 @@ if (isset($_POST['ingresar'])) {
     if (!hash_equals($_SESSION['csrf'], (string) ($_POST['csrf'] ?? ''))) {
         exit('Solicitud no válida. Recarga la página.');
     }
-        // Límite por IP: 10 fallos en 20 minutos
-    $fallos = $conn->execute_query(
-        "SELECT COUNT(*) AS n FROM auditoria
-         WHERE accion = 'LOGIN_FALLIDO' AND ip = ? AND fecha > NOW() - INTERVAL 20 MINUTE",
-        [$_SERVER['REMOTE_ADDR']])->fetch_assoc()['n'];
-    if ($fallos >= 10) exit('Demasiados intentos. Espera 20 minutos.');
-
-      // Siempre verifica un hash, para que el tiempo no delate si el correo existe
-    $coincide = password_verify($clave, $u['contrasena'] ?? '$2y$10$LZ3OpdZ3taPcONKsvSF2nekRhVucB/yCibWTINRQlmUeXL6uMkQra');
-    $correcta = $u && !$u['bloqueado'] && $coincide;
-
-        $conn->begin_transaction(); // revisa los intentos de uno en uno
+    $conn->begin_transaction(); // revisa los intentos de uno en uno
 
     $u = $conn->execute_query(
         'SELECT *, bloqueado_hasta > NOW() AS bloqueado FROM usuario WHERE correo = ? FOR UPDATE',
         [trim($_POST['correo'] ?? '')]
     )->fetch_assoc();
 
-    $correcta = $u && !$u['bloqueado']
-        && password_verify($_POST['contrasena'] ?? '', $u['contrasena']);
+    // Siempre se verifica un hash. Más de 72 bytes se rechaza para no truncar (V6.2.8)
+    $clave = (string) ($_POST['contrasena'] ?? '');
+    $coincide = password_verify($clave, $u['contrasena'] ?? '$2y$10$LZ3OpdZ3taPcONKsvSF2nekRhVucB/yCibWTINRQlmUeXL6uMkQra');
+    $correcta = $u && !$u['bloqueado'] && $coincide && strlen($clave) <= 72;
 
-    $conn->execute_query(
-        'INSERT INTO auditoria (accion, fecha, usuario_fk, ip) VALUES (?, NOW(), ?, ?)',
-        [$correcta && $u['activo'] ? 'LOGIN_OK' : 'LOGIN_FALLIDO', $u['usuario_pk'] ?? null, $_SERVER['REMOTE_ADDR']]);
+    $motivo = !$u ? 'Correo no registrado' : ($u['bloqueado'] ? 'Cuenta bloqueada temporalmente'
+        : (!$correcta ? 'Contraseña incorrecta' : (!$u['activo'] ? 'Cuenta dada de baja' : 'Inicio de sesión correcto')));
+    registrar_evento($conn, $correcta && $u['activo'] ? 'LOGIN_OK' : 'LOGIN_FALLIDO', $motivo,
+        $u['usuario_pk'] ?? null, trim((string) ($_POST['correo'] ?? '')));
 
     if ($u && !$u['bloqueado'] && !$correcta) {
         $conn->execute_query(
@@ -49,6 +44,9 @@ if (isset($_POST['ingresar'])) {
              WHERE usuario_pk = ?',
             [$u['usuario_pk']]
         );
+        if ($u['intentos_fallidos'] >= 4) {
+            registrar_evento($conn, 'CUENTA_BLOQUEADA', 'Cinco intentos fallidos: bloqueo de 15 minutos', $u['usuario_pk']);
+        }
     }
     $conn->commit();
 
@@ -70,10 +68,9 @@ if (isset($_POST['ingresar'])) {
         $_SESSION['usuario_nombre'] = $u['nombre'] . ' ' . $u['apellidos'];
         $_SESSION['usuario_rol'] = $u['rol_fk'];
         header('Location: ' . $paneles[$u['rol_fk']]);
-    $error_msg = 'No fue posible iniciar sesión. Revisa tus datos o espera 15 minutos.';
-
         exit;
     }
+    $error_msg = 'No fue posible iniciar sesión. Revisa tus datos o espera 15 minutos.';
 }
 ?>
 <!DOCTYPE html>
@@ -105,6 +102,9 @@ if (isset($_POST['ingresar'])) {
 
 <div class="login-box">
     <h2>BANJOCO</h2>
+    <?php if ($aviso): ?>
+        <p style="text-align:center; font-size:13px; color:#072146;"><?php echo htmlspecialchars($aviso); ?></p>
+    <?php endif; ?>
     <?php if ($error_msg): ?>
         <div class="alert-error"><?php echo htmlspecialchars($error_msg); ?></div>
     <?php endif; ?>
